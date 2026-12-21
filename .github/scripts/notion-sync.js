@@ -20,8 +20,17 @@
 //     그 외                                    → 할 일
 //   이슈와 연결되지 않은 PR, 릴리스 PR (PR 행이 따로 생김)
 //     머지 → 완료 / 닫힘 → 취소 / Draft → 진행 중 / 그 외 → 리뷰 중
+//
+// 페이지 본문
+//   이슈 행: 이슈 내용 + 작업 PR의 작업 내용·검증 요약 / PR 행: PR 요약
+//   본문은 GitHub 내용으로 통째로 덮어씁니다. 바뀌었을 때만 다시 쓰도록 "본문 해시" 속성에 해시를 저장합니다.
+//
+// 제목
+//   이슈·PR 모두 "type: 요약" 형식으로 표시합니다. 예전 형식 "[Feat] 요약"은 "feat: 요약"으로 바꿔 보여줍니다.
 
 'use strict';
+
+const crypto = require('crypto');
 
 const NOTION_API = 'https://api.notion.com/v1';
 const NOTION_VERSION = '2025-09-03';
@@ -42,19 +51,25 @@ const P = {
   linkedPr: '연결된 PR',
   createdAt: '생성일',
   closedAt: '완료일',
+  contentHash: '본문 해시',
 };
 
 // feat/12-chat-api → 12
 const BRANCH_ISSUE_RE = /^[a-z]+\/(\d+)-/i;
 
-const PR_FIELDS = 'url state isDraft headRefName baseRefName updatedAt';
+// 페이지 본문 한도 (Notion API: 블록 children 100개, 텍스트 2000자)
+const MAX_CHILD_BLOCKS = 90;
+const MAX_TEXT = 2000;
+const MAX_WORK_PRS_IN_PAGE = 3;
+
+const PR_FIELDS = 'number title body url state isDraft headRefName baseRefName updatedAt';
 
 const ISSUE_QUERY = `
   query ($owner: String!, $repo: String!, $number: Int!) {
     repository(owner: $owner, name: $repo) {
       defaultBranchRef { name }
       issue(number: $number) {
-        number title url state stateReason createdAt closedAt
+        number title body url state stateReason createdAt closedAt
         assignees(first: 20) { nodes { login } }
         labels(first: 20) { nodes { name } }
         closedByPullRequestsReferences(first: 20, includeClosedPrs: true) {
@@ -79,7 +94,7 @@ const PR_QUERY = `
   query ($owner: String!, $repo: String!, $number: Int!) {
     repository(owner: $owner, name: $repo) {
       pullRequest(number: $number) {
-        number title url state isDraft headRefName baseRefName createdAt closedAt
+        number title body url state isDraft headRefName baseRefName createdAt closedAt
         author { login }
         assignees(first: 20) { nodes { login } }
         labels(first: 20) { nodes { name } }
@@ -89,6 +104,10 @@ const PR_QUERY = `
       }
     }
   }`;
+
+// ---------------------------------------------------------------------------
+// 상태 계산
+// ---------------------------------------------------------------------------
 
 function branchIssueNumber(branchName) {
   const match = BRANCH_ISSUE_RE.exec(branchName || '');
@@ -131,12 +150,27 @@ function pullStatus(pr) {
 }
 
 // 열린 PR → 머지된 PR → 닫힌 PR 순서, 같은 상태면 최근 것
-function pickLinkedPrUrl(prs) {
+function sortPrs(prs) {
   const rank = { OPEN: 0, MERGED: 1, CLOSED: 2 };
-  const [best] = [...prs].sort(
+  return [...prs].sort(
     (a, b) => rank[a.state] - rank[b.state] || b.updatedAt.localeCompare(a.updatedAt),
   );
-  return best ? best.url : null;
+}
+
+// ---------------------------------------------------------------------------
+// 제목, 날짜
+// ---------------------------------------------------------------------------
+
+const TITLE_TYPES = {
+  bug: 'fix', fix: 'fix', feat: 'feat', feature: 'feat', refactor: 'refactor',
+  chore: 'chore', docs: 'docs', ci: 'ci', test: 'test',
+};
+
+// "[Feat] 요약" → "feat: 요약" (이미 "type: 요약"이면 그대로)
+function normalizeTitle(title) {
+  const match = /^\s*\[([A-Za-z]+)\]\s*(.*)$/.exec(title || '');
+  const type = match && TITLE_TYPES[match[1].toLowerCase()];
+  return type ? `${type}: ${match[2].trim()}` : (title || '').trim();
 }
 
 // GitHub의 UTC 시각을 한국 날짜(YYYY-MM-DD)로
@@ -144,12 +178,201 @@ function kstDate(iso) {
   return new Date(new Date(iso).getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
+// ---------------------------------------------------------------------------
+// 마크다운 → Notion 블록 (이슈 양식, PR 템플릿에서 쓰는 문법만 처리)
+// ---------------------------------------------------------------------------
+
+function stripComments(markdown) {
+  return (markdown || '').replace(/<!--[\s\S]*?-->/g, '').replace(/\r\n/g, '\n');
+}
+
+// 이슈 양식에서 비워 둔 항목("_No response_") 제거
+function dropEmptySections(markdown) {
+  return markdown.replace(/^#{1,6} [^\n]*\n\s*_No response_[ \t]*$/gm, '');
+}
+
+function pushText(out, content, annotations, link) {
+  for (let i = 0; i < content.length; i += MAX_TEXT) {
+    const item = { type: 'text', text: { content: content.slice(i, i + MAX_TEXT) } };
+    if (link) item.text.link = { url: link };
+    if (annotations) item.annotations = annotations;
+    out.push(item);
+  }
+}
+
+// **굵게**, `코드`, [링크](https://...) 정도만 서식으로 바꿉니다.
+function richText(text) {
+  const clean = text.replace(/\\([\\`*_{}[\]()#+\-.!|>~])/g, '$1');
+  const out = [];
+  const re = /\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g;
+  let last = 0;
+  let match;
+  while ((match = re.exec(clean))) {
+    if (match.index > last) pushText(out, clean.slice(last, match.index));
+    if (match[1] !== undefined) pushText(out, match[1], { bold: true });
+    else if (match[2] !== undefined) pushText(out, match[2], { code: true });
+    else pushText(out, match[3], null, match[4]);
+    last = re.lastIndex;
+  }
+  if (last < clean.length) pushText(out, clean.slice(last));
+  return out.slice(0, 100);
+}
+
+function textBlock(type, text, extra) {
+  return { object: 'block', type, [type]: { rich_text: richText(text), ...extra } };
+}
+
+function codeBlock(code) {
+  const rich = [];
+  pushText(rich, code || ' ');
+  return { object: 'block', type: 'code', code: { rich_text: rich.slice(0, 100), language: 'plain text' } };
+}
+
+function markdownToBlocks(markdown) {
+  const lines = stripComments(markdown).split('\n');
+  const blocks = [];
+  let paragraph = [];
+  const flush = () => {
+    if (paragraph.length > 0) blocks.push(textBlock('paragraph', paragraph.join('\n')));
+    paragraph = [];
+  };
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i].trim();
+    let m;
+
+    const fence = /^(`{3,}|~{3,})/.exec(line);
+    if (fence) {
+      flush();
+      const code = [];
+      for (i += 1; i < lines.length && !lines[i].trim().startsWith(fence[1]); i += 1) code.push(lines[i]);
+      blocks.push(codeBlock(code.join('\n')));
+      continue;
+    }
+    if (!line) { flush(); continue; }
+    if (line === '_No response_') continue;
+
+    if ((m = /^#{1,6}\s+(.*)$/.exec(line))) { flush(); blocks.push(textBlock('heading_3', m[1])); continue; }
+    if ((m = /^[-*+]\s+\[([ xX])\]\s*(.*)$/.exec(line))) {
+      flush();
+      blocks.push(textBlock('to_do', m[2], { checked: m[1] !== ' ' }));
+      continue;
+    }
+    if ((m = /^[-*+]\s+(.*)$/.exec(line))) { flush(); blocks.push(textBlock('bulleted_list_item', m[1])); continue; }
+    if ((m = /^\d+[.)]\s+(.*)$/.exec(line))) { flush(); blocks.push(textBlock('numbered_list_item', m[1])); continue; }
+    if ((m = /^>\s?(.*)$/.exec(line))) { flush(); blocks.push(textBlock('quote', m[1])); continue; }
+    if (/^\|.*\|$/.test(line)) {
+      // 표는 한 행씩 글머리 기호로 (구분선 행과 빈 행은 건너뜀)
+      flush();
+      if (/^\|[\s:|-]+\|$/.test(line)) continue;
+      const cells = line.slice(1, -1).split('|').map((cell) => cell.trim()).filter(Boolean);
+      if (cells.length > 0) blocks.push(textBlock('bulleted_list_item', cells.join(' · ')));
+      continue;
+    }
+    if (/^(-{3,}|\*{3,}|_{3,})$/.test(line)) { flush(); blocks.push({ object: 'block', type: 'divider', divider: {} }); continue; }
+    paragraph.push(line);
+  }
+  flush();
+  return blocks;
+}
+
+// PR 템플릿 본문에서 "작업 내용", "검증" 부분과 체크한 변경 유형만 추립니다.
+function summarizePrBody(body) {
+  const markdown = stripComments(body);
+  const sections = [];
+  let current = { heading: null, lines: [] };
+  for (const line of markdown.split('\n')) {
+    const m = /^#{1,2}\s+(.*)$/.exec(line);
+    if (m) {
+      sections.push(current);
+      current = { heading: m[1].trim(), lines: [] };
+    } else {
+      current.lines.push(line);
+    }
+  }
+  sections.push(current);
+
+  if (!sections.some((s) => s.heading && /작업 내용/.test(s.heading))) return markdown.trim();
+
+  const out = [];
+  const typeSection = sections.find((s) => s.heading && /변경 유형/.test(s.heading));
+  const checkedTypes = typeSection
+    ? typeSection.lines.filter((l) => /^\s*[-*]\s+\[[xX]\]/.test(l)).map((l) => l.replace(/^\s*[-*]\s+\[[xX]\]\s*/, '').trim())
+    : [];
+  if (checkedTypes.length > 0) out.push(`**변경 유형**: ${checkedTypes.join(', ')}`);
+  for (const section of sections) {
+    if (!section.heading || !/작업 내용|검증/.test(section.heading)) continue;
+    const content = section.lines.join('\n').trim();
+    if (content && content !== '-') out.push(`### ${section.heading}\n${content}`);
+  }
+  return out.join('\n\n');
+}
+
+function callout(emoji, color, title, children) {
+  const limited = children.length > MAX_CHILD_BLOCKS
+    ? [...children.slice(0, MAX_CHILD_BLOCKS), textBlock('paragraph', '… 내용이 길어 생략했어요. GitHub에서 전체 내용을 확인하세요.')]
+    : children;
+  return {
+    object: 'block',
+    type: 'callout',
+    callout: {
+      rich_text: richText(title),
+      icon: { type: 'emoji', emoji },
+      color,
+      children: limited.length > 0 ? limited : [textBlock('paragraph', '(내용 없음)')],
+    },
+  };
+}
+
+function prStateLabel(pr) {
+  if (pr.state === 'MERGED') return `머지됨 → ${pr.baseRefName}`;
+  if (pr.state === 'CLOSED') return '닫힘';
+  return pr.isDraft ? '작업 중 (Draft)' : '리뷰 중';
+}
+
+const SYNC_NOTE = '🤖 GitHub에서 자동으로 가져온 내용이에요. 여기서 고치면 다음 동기화 때 덮어써져요. 수정은 GitHub에서 해 주세요.';
+
+function syncNoteBlock() {
+  const block = textBlock('paragraph', SYNC_NOTE);
+  block.paragraph.color = 'gray';
+  return block;
+}
+
+function prCallout(pr) {
+  return callout(
+    '🔀',
+    'blue_background',
+    `PR #${pr.number} · ${normalizeTitle(pr.title)} · ${prStateLabel(pr)}`,
+    markdownToBlocks(summarizePrBody(pr.body)),
+  );
+}
+
+function issuePageContent(issue, workPrs) {
+  return [
+    syncNoteBlock(),
+    callout('📌', 'gray_background', '이슈 내용 — 어떤 작업인가요?', markdownToBlocks(dropEmptySections(stripComments(issue.body)))),
+    ...sortPrs(workPrs).slice(0, MAX_WORK_PRS_IN_PAGE).map(prCallout),
+  ];
+}
+
+function pullPageContent(pr) {
+  return [syncNoteBlock(), prCallout(pr)];
+}
+
+function contentHash(blocks) {
+  return crypto.createHash('sha256').update(JSON.stringify(blocks)).digest('hex').slice(0, 16);
+}
+
+// ---------------------------------------------------------------------------
+// Notion
+// ---------------------------------------------------------------------------
+
 function buildProperties(item) {
   // Notion 선택 옵션 이름에는 쉼표를 쓸 수 없습니다.
   const options = (names) =>
     [...new Set(names)].map((name) => ({ name: name.replace(/,/g, ' ').slice(0, 100) }));
   return {
-    [P.title]: { title: [{ type: 'text', text: { content: item.title.slice(0, 2000) } }] },
+    [P.title]: { title: [{ type: 'text', text: { content: normalizeTitle(item.title).slice(0, 2000) } }] },
     [P.status]: { status: { name: item.status } },
     [P.repo]: { select: { name: item.repo } },
     [P.kind]: { select: { name: item.kind } },
@@ -206,25 +429,69 @@ function createNotionClient(token, dataSourceId) {
     await request('PATCH', `/pages/${pageId}`, { in_trash: true });
   }
 
+  async function listChildIds(pageId) {
+    const ids = [];
+    let cursor = null;
+    do {
+      const query = `page_size=100${cursor ? `&start_cursor=${cursor}` : ''}`;
+      const res = await request('GET', `/blocks/${pageId}/children?${query}`);
+      ids.push(...res.results.map((block) => block.id));
+      cursor = res.has_more ? res.next_cursor : null;
+    } while (cursor);
+    return ids;
+  }
+
+  async function appendChildren(pageId, blocks) {
+    for (let i = 0; i < blocks.length; i += 100) {
+      await request('PATCH', `/blocks/${pageId}/children`, { children: blocks.slice(i, i + 100) });
+    }
+  }
+
+  function storedHash(page) {
+    const prop = page.properties && page.properties[P.contentHash];
+    return prop && prop.rich_text ? prop.rich_text.map((t) => t.plain_text).join('') : '';
+  }
+
   return {
-    async upsert(repo, number, properties) {
+    // verifyContent: 해시가 같아도 본문 블록 수를 확인해서 어긋나 있으면 다시 씁니다. (전체 동기화 때 사용)
+    async upsert(repo, number, properties, content, { verifyContent = false } = {}) {
+      const hash = contentHash(content);
+      const withHash = { ...properties, [P.contentHash]: { rich_text: [{ type: 'text', text: { content: hash } }] } };
       const [page, ...duplicates] = await find(repo, number);
       // 이벤트가 동시에 들어와 같은 행이 두 번 만들어졌다면 정리
       for (const duplicate of duplicates) await trash(duplicate.id);
-      if (page) {
-        await request('PATCH', `/pages/${page.id}`, { properties });
-      } else {
+
+      if (!page) {
         await request('POST', '/pages', {
           parent: { type: 'data_source_id', data_source_id: dataSourceId },
-          properties,
+          properties: withHash,
+          children: content,
         });
+        return;
       }
+
+      let rewrite = storedHash(page) !== hash;
+      let childIds = null;
+      if (rewrite || verifyContent) {
+        childIds = await listChildIds(page.id);
+        rewrite = rewrite || childIds.length !== content.length;
+      }
+      if (rewrite) {
+        for (const id of childIds) await request('DELETE', `/blocks/${id}`);
+        await appendChildren(page.id, content);
+      }
+      // 본문을 다 쓴 뒤에 해시를 저장해서, 중간에 실패하면 다음 실행 때 다시 씁니다.
+      await request('PATCH', `/pages/${page.id}`, { properties: withHash });
     },
     async remove(repo, number) {
       for (const page of await find(repo, number)) await trash(page.id);
     },
   };
 }
+
+// ---------------------------------------------------------------------------
+// 실행
+// ---------------------------------------------------------------------------
 
 module.exports = async ({ github, context, core }) => {
   const token = process.env.NOTION_TOKEN;
@@ -237,6 +504,7 @@ module.exports = async ({ github, context, core }) => {
   const notion = createNotionClient(token, dataSourceId);
   const { owner, repo } = context.repo;
   const { eventName, payload } = context;
+  const fullSync = eventName === 'workflow_dispatch' || eventName === 'schedule';
 
   async function graphql(query, variables, label) {
     try {
@@ -282,6 +550,7 @@ module.exports = async ({ github, context, core }) => {
       branchNames: data.repository.refs.nodes.map((ref) => ref.name),
       defaultBranch: data.repository.defaultBranchRef && data.repository.defaultBranchRef.name,
     });
+    const [latestPr] = sortPrs(workPrs);
     await notion.upsert(
       issueRepo,
       number,
@@ -294,10 +563,12 @@ module.exports = async ({ github, context, core }) => {
         assignees: issue.assignees.nodes.map((a) => a.login),
         number,
         url: issue.url,
-        linkedPr: pickLinkedPrUrl(workPrs),
+        linkedPr: latestPr ? latestPr.url : null,
         createdAt: issue.createdAt,
         closedAt: issue.closedAt,
       }),
+      issuePageContent(issue, workPrs),
+      { verifyContent: fullSync },
     );
     core.info(`이슈 ${issueRepo}#${number} → ${status}`);
     return true;
@@ -322,7 +593,7 @@ module.exports = async ({ github, context, core }) => {
       let synced = false;
       for (const issue of linked) synced = (await syncIssue(issue.repo, issue.number)) || synced;
       if (synced) {
-        // 이슈와 연결된 작업 PR은 따로 행을 두지 않고, 이슈 행의 상태로 보여줍니다.
+        // 이슈와 연결된 작업 PR은 따로 행을 두지 않고, 이슈 행의 상태와 본문으로 보여줍니다.
         await notion.remove(repo, number);
         return;
       }
@@ -347,6 +618,8 @@ module.exports = async ({ github, context, core }) => {
         createdAt: pr.createdAt,
         closedAt: pr.closedAt,
       }),
+      pullPageContent(pr),
+      { verifyContent: fullSync },
     );
     core.info(`PR ${repo}#${number} → ${status}`);
 
@@ -364,10 +637,17 @@ module.exports = async ({ github, context, core }) => {
       per_page: 100,
     });
     core.info(`전체 동기화: 이슈/PR ${items.length}개`);
+    const failed = [];
     for (const item of items) {
-      if (item.pull_request) await syncPull(item.number);
-      else await syncIssue(repo, item.number);
+      try {
+        if (item.pull_request) await syncPull(item.number);
+        else await syncIssue(repo, item.number);
+      } catch (err) {
+        failed.push(item.number);
+        core.warning(`${repo}#${item.number} 동기화 실패: ${err.message}`);
+      }
     }
+    if (failed.length > 0) core.setFailed(`동기화하지 못한 항목: ${failed.map((n) => `#${n}`).join(', ')}`);
   }
 
   switch (eventName) {
@@ -410,7 +690,13 @@ module.exports._internal = {
   collectWorkPrs,
   issueStatus,
   pullStatus,
-  pickLinkedPrUrl,
+  normalizeTitle,
   kstDate,
+  markdownToBlocks,
+  summarizePrBody,
+  dropEmptySections,
+  issuePageContent,
+  pullPageContent,
+  contentHash,
   buildProperties,
 };
