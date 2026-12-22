@@ -30,12 +30,14 @@ GitHub에서 **Issues → New issue**로 들어가 [이슈 양식](.github/ISSUE
 | --- | --- | --- |
 | 기능·수정 작업 | 작업 브랜치 → `develop` | 리뷰 1명과 CI 통과 후 **Squash and merge** |
 | 운영 배포 | `develop` → `main` | 릴리스 PR의 리뷰와 CI 통과 후 **Create a merge commit** |
-| 핫픽스 | `hotfix/*` → `main` | 승인 없이 CI 통과 후 **Squash and merge** |
+| 핫픽스 | `hotfix/*` → `main` | 승인 없이 CI 통과 후 **Create a merge commit** |
 | 핫픽스 반영 | `main` → `develop` | CI 통과 후 **Create a merge commit** |
+
+`main`은 **Create a merge commit**만 허용합니다. 릴리스를 Squash로 합치면 `main`과 `develop`의 커밋 기록이 갈라져 다음 릴리스에서 충돌할 수 있습니다.
 
 - [PR 템플릿](.github/pull_request_template.md)에 변경 목적, 작업 내용, 검증 방법과 결과, 관련 이슈를 적습니다. 검증을 생략했다면 이유를 적습니다.
 - 변경 범위를 확인하고, 대상 브랜치에서 요구하는 리뷰와 CI를 통과한 뒤 병합합니다.
-- 기능 PR이 `develop`을 대상으로 하면 `관련 이슈 #12`처럼 참조를 적습니다. 이슈를 자동으로 닫으려면 `main`을 대상으로 하는 릴리스 PR에 `Closes #12`를 적습니다. 전환 전 `main`을 대상으로 하는 작업 PR에서도 같은 닫기 키워드를 사용할 수 있습니다.
+- 기능 PR이 `develop`을 대상으로 하면 `관련 이슈 #12`처럼 참조를 적습니다. 이슈는 `main`에 병합될 때 닫히므로, 릴리스 PR에는 포함된 작업의 이슈를 모두 `Closes #12`로 적습니다. 전환 전 `main`을 대상으로 하는 작업 PR에서도 같은 닫기 키워드를 사용할 수 있습니다.
 - 운영 배포 워크플로는 `main`에 반영된 변경을 대상으로 실행하도록 구성합니다.
 
 다른 저장소의 이슈를 닫을 때는 `Closes owner/repo#12` 형식으로 적습니다.
@@ -47,7 +49,7 @@ GitHub에서 **Issues → New issue**로 들어가 [이슈 양식](.github/ISSUE
 1. 버그 양식으로 이슈를 만들고 `hotfix` 라벨을 붙입니다.
 2. 최신 `main`에서 `hotfix/<이슈번호>-<설명>` 브랜치를 만듭니다. `develop`에서 만들면 완성되지 않은 기능까지 함께 배포됩니다.
 3. 해당 문제만 고칩니다. 리팩토링이나 다른 수정은 섞지 않습니다.
-4. `main`으로 PR을 열고 `Closes #31`을 적습니다. 승인을 기다리지 않고 CI를 통과하면 **Squash and merge**로 병합합니다.
+4. `main`으로 PR을 열고 `Closes #31`을 적습니다. 승인을 기다리지 않고 CI를 통과하면 **Create a merge commit**으로 병합합니다.
 5. 배포된 서비스에서 고쳐졌는지 확인합니다. 문제가 커졌다면 PR을 Revert합니다.
 6. `main`에서 `develop`으로 PR을 열어 **Create a merge commit**으로 병합합니다. 빠뜨리면 `develop`에 버그가 남고 다음 릴리스에서 충돌할 수 있습니다.
 
