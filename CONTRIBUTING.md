@@ -16,6 +16,7 @@ GitHub에서 **Issues → New issue**로 들어가 [이슈 양식](.github/ISSUE
 ## 브랜치와 커밋
 
 - 작업마다 별도 브랜치를 사용합니다. 브랜치 이름은 `<type>/<이슈번호>-<짧은-kebab-case-설명>`으로 짓습니다. 예를 들어 이슈 #12는 `feat/12-chat-api`로 작업합니다. 이슈가 없는 작업은 `docs/update-conventions`처럼 번호를 생략합니다.
+- 핫픽스 브랜치만 `hotfix/31-chat-500`처럼 `hotfix/`로 시작합니다. 커밋과 PR 제목의 `type`은 `fix`를 씁니다.
 - 커밋과 PR 제목은 `type: 요약` 또는 `type(scope): 요약` 형식으로 작성합니다. 예를 들어 `fix(api): CORS 허용 도메인 추가`처럼 변경 내용을 구체적으로 적습니다.
 - `type`은 `feat`, `fix`, `refactor`, `docs`, `chore`, `ci`, `test` 중에서 고릅니다. 커밋은 한 가지 목적에 집중합니다.
 
@@ -29,6 +30,8 @@ GitHub에서 **Issues → New issue**로 들어가 [이슈 양식](.github/ISSUE
 | --- | --- | --- |
 | 기능·수정 작업 | 작업 브랜치 → `develop` | 리뷰 1명과 CI 통과 후 **Squash and merge** |
 | 운영 배포 | `develop` → `main` | 릴리스 PR의 리뷰와 CI 통과 후 **Create a merge commit** |
+| 핫픽스 | `hotfix/*` → `main` | 승인 없이 CI 통과 후 **Squash and merge** |
+| 핫픽스 반영 | `main` → `develop` | CI 통과 후 **Create a merge commit** |
 
 - [PR 템플릿](.github/pull_request_template.md)에 변경 목적, 작업 내용, 검증 방법과 결과, 관련 이슈를 적습니다. 검증을 생략했다면 이유를 적습니다.
 - 변경 범위를 확인하고, 대상 브랜치에서 요구하는 리뷰와 CI를 통과한 뒤 병합합니다.
@@ -36,6 +39,17 @@ GitHub에서 **Issues → New issue**로 들어가 [이슈 양식](.github/ISSUE
 - 운영 배포 워크플로는 `main`에 반영된 변경을 대상으로 실행하도록 구성합니다.
 
 다른 저장소의 이슈를 닫을 때는 `Closes owner/repo#12` 형식으로 적습니다.
+
+### 핫픽스
+
+배포된 서비스의 장애나 보안 문제처럼 급한 수정에만 사용합니다. 급하지 않은 버그와 아직 배포되지 않은 기능의 버그는 `develop`에서 고칩니다.
+
+1. 버그 양식으로 이슈를 만들고 `hotfix` 라벨을 붙입니다.
+2. 최신 `main`에서 `hotfix/<이슈번호>-<설명>` 브랜치를 만듭니다. `develop`에서 만들면 완성되지 않은 기능까지 함께 배포됩니다.
+3. 해당 문제만 고칩니다. 리팩토링이나 다른 수정은 섞지 않습니다.
+4. `main`으로 PR을 열고 `Closes #31`을 적습니다. 승인을 기다리지 않고 CI를 통과하면 **Squash and merge**로 병합합니다.
+5. 배포된 서비스에서 고쳐졌는지 확인합니다. 문제가 커졌다면 PR을 Revert합니다.
+6. `main`에서 `develop`으로 PR을 열어 **Create a merge commit**으로 병합합니다. 빠뜨리면 `develop`에 버그가 남고 다음 릴리스에서 충돌할 수 있습니다.
 
 ## 보안
 
