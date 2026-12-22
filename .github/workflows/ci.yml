@@ -1,0 +1,70 @@
+# PR의 백엔드 코드를 검사합니다: ruff(린트·형식) → pytest → Docker 빌드
+# .py 파일이 없으면 검사할 것이 없으므로 안내만 남기고 통과합니다.
+name: CI
+
+# 필수 검사로 쓰므로 paths로 거르지 않습니다. 거르면 문서만 바꾼 PR이 검사 대기 상태로 멈춥니다.
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: lint-test-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      UV_VERSION: 0.13.9
+      RUFF_VERSION: 0.17.8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 앱 코드 확인
+        id: app
+        run: |
+          if [ -z "$(git ls-files '*.py')" ]; then
+            echo "::notice::Python 코드가 없어 검사를 건너뜁니다."
+          elif [ ! -f uv.lock ] && [ ! -f requirements.txt ]; then
+            echo "::error::의존성 파일이 없습니다. uv.lock 또는 requirements.txt를 저장소 루트에 추가해 주세요."
+            exit 1
+          else
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: steps.app.outputs.exists == 'true'
+        with:
+          python-version: "3.13"
+
+      - name: 린트와 형식 검사
+        if: steps.app.outputs.exists == 'true'
+        run: |
+          pip install --quiet "uv==$UV_VERSION"
+          uvx "ruff@$RUFF_VERSION" check .
+          uvx "ruff@$RUFF_VERSION" format --check .
+
+      - name: 테스트
+        if: steps.app.outputs.exists == 'true'
+        run: |
+          if [ -f uv.lock ]; then
+            uv sync --locked
+          else
+            uv venv
+            uv pip install -r requirements.txt
+          fi
+          uv pip install pytest
+          uv run --no-sync python -m pytest
+
+      - name: Docker 이미지 빌드
+        if: steps.app.outputs.exists == 'true' && hashFiles('Dockerfile') != ''
+        run: docker build --tag korus-backend:ci .
