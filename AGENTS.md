@@ -5,7 +5,9 @@
 - 원격 `develop`이 있으면 최신 `origin/develop`에서 작업 브랜치를 만들고 `develop`을 대상으로 PR을 연다. 리뷰 1명과 CI를 통과한 뒤 **Squash and merge**를 사용한다.
 - 원격 `develop`이 생기기 전에는 최신 `origin/main`에서 작업 브랜치를 만들고 `main`을 대상으로 PR을 연다. 진행 중인 PR은 현재 대상 브랜치를 따른다.
 - 릴리스 PR은 `develop`에서 `main`으로 열고, 리뷰와 CI를 통과한 뒤 **Create a merge commit**을 사용한다. 운영 배포 워크플로는 `main`의 `push` 이벤트에서 실행하도록 구성한다.
-- `develop` 대상 PR에는 `관련 이슈 #12`처럼 참조를 적고, 이슈를 자동으로 닫을 때는 `main` 대상 PR에 `Closes #12`를 적는다.
+- `develop` 대상 PR에는 `관련 이슈 #12`처럼 참조를 적고, 릴리스 PR에는 포함된 작업의 이슈를 모두 `Closes #12`로 적는다.
+- 배포된 서비스의 장애나 보안 문제처럼 급한 수정만 핫픽스로 처리한다. 핫픽스인지 분명하지 않으면 사용자에게 묻는다. 이슈에 `hotfix` 라벨을 붙이고 최신 `origin/main`에서 `hotfix/<이슈번호>-<설명>` 브랜치를 만든다. `main` 대상 PR에 `Closes #12`를 적고, 승인 없이 CI를 통과하면 **Create a merge commit**을 사용한다.
+- 핫픽스를 병합한 뒤에는 `main`에서 `develop`으로 PR을 열어 **Create a merge commit**으로 합친다.
 
 ## 작업과 푸시
 
