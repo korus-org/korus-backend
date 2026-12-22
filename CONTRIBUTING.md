@@ -42,6 +42,18 @@ GitHub에서 **Issues → New issue**로 들어가 [이슈 양식](.github/ISSUE
 
 다른 저장소의 이슈를 닫을 때는 `Closes owner/repo#12` 형식으로 적습니다.
 
+### 자동 검사 (CI)
+
+PR을 올리면 `lint-test-build`가 아래 항목을 검사합니다. Python 코드가 없으면 건너뜁니다.
+
+| 검사 | 통과 기준 |
+| --- | --- |
+| 린트와 형식 | `ruff check`, `ruff format --check` 통과 |
+| 테스트 | `pytest` 통과. 테스트가 하나도 없으면 실패합니다. |
+| Docker 빌드 | 루트에 `Dockerfile`이 있으면 이미지 빌드 성공 |
+
+의존성은 저장소 루트의 `uv.lock` 또는 `requirements.txt`에 적습니다. PR을 올리기 전에 `uvx ruff check --fix .`와 `uvx ruff format .`을 실행하면 대부분의 형식 오류가 고쳐집니다. uv가 없으면 `pip install ruff` 후 `ruff`로 실행합니다.
+
 ### 핫픽스
 
 배포된 서비스의 장애나 보안 문제처럼 급한 수정에만 사용합니다. 급하지 않은 버그와 아직 배포되지 않은 기능의 버그는 `develop`에서 고칩니다.
