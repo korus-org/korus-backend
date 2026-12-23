@@ -2,6 +2,8 @@
 
 korus 백엔드 API 서버입니다. Python 3.13과 [FastAPI](https://fastapi.tiangolo.com/ko/)를 쓰고, 패키지는 [uv](https://docs.astral.sh/uv/)로 관리합니다.
 
+현재 서비스 버전은 `0.1.0`입니다. 버전은 `pyproject.toml`의 `version`에서 관리합니다.
+
 ## 처음 세팅하기
 
 아무것도 설치되지 않은 컴퓨터를 기준으로 설명합니다. Python은 uv가 알아서 받아 오므로 따로 설치하지 않아도 됩니다.
