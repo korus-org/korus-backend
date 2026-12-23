@@ -145,6 +145,29 @@ docker compose -f monitoring/compose.yaml down
    docker compose -f monitoring/compose.yaml up -d --force-recreate
    ```
 
+### 디스코드 알림 받기
+
+모니터링 서버에서는 알림이 항상 켜지고, 로컬에서는 기본으로 꺼져 있습니다. 알림 설정을 고치거나 시험할 때만 켭니다.
+
+| 알림 | 조건 |
+| --- | --- |
+| 앱 서버가 응답하지 않음 | 2분 넘게 수치를 가져오지 못함 |
+| 수집 중인 앱 서버가 없음 | 앱 서버가 2분 넘게 0대이거나 Prometheus가 멈춤 |
+| 서버 오류가 많음 | 최근 5분 요청의 5% 넘게 5xx 오류 |
+| 응답이 느림 | API의 p95가 10초를 넘는 상태가 5분 지속 |
+
+1. 디스코드에서 시험용 채널의 **채널 편집** → **연동** → **웹후크**로 들어가 웹훅을 만들고 주소를 복사합니다.
+2. `monitoring/.env.example`을 같은 폴더에 `.env`라는 이름으로 복사하고 `DISCORD_WEBHOOK_URL=` 뒤에 주소를 붙여 넣습니다. 주소를 아는 사람은 누구나 채널에 글을 쓸 수 있으므로 커밋하거나 채팅에 올리지 않습니다.
+3. 아래 명령으로 켭니다.
+
+   ```bash
+   docker compose -f monitoring/compose.yaml -f monitoring/compose.alerts.yaml up -d --force-recreate
+   ```
+
+4. 개발 서버를 끄고 3~4분 기다리면 **앱 서버가 응답하지 않음** 메시지가 옵니다. 다시 켜면 몇 분 뒤 해결됐다는 메시지가 옵니다.
+
+알림 조건은 `monitoring/grafana/provisioning/alerting/rules.yml`에서 고치고, 3번 명령을 다시 실행해 반영합니다. 알림을 끄려면 `docker compose -f monitoring/compose.yaml down`을 실행합니다.
+
 ## 폴더 구조
 
 ```text

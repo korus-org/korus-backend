@@ -1,0 +1,118 @@
+# 알림 조건입니다. 화면이 아니라 이 파일에서 고칩니다.
+# /health는 ALB가 계속 호출해 수치를 흐리므로 오류와 응답 시간 계산에서 뺍니다.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: korus-app
+    folder: KORUS
+    interval: 30s
+    rules:
+      - uid: korus-app-down
+        title: 앱 서버가 응답하지 않음
+        condition: B
+        for: 2m
+        noDataState: OK
+        execErrState: KeepLast
+        annotations:
+          summary: "{{ $labels.instance }} 서버에서 2분 넘게 수치를 가져오지 못했습니다."
+          description: 앱이 켜져 있는지 확인하세요.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: up{job="korus-app"}
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [1] }
+
+      # 종료된 서버는 수집 목록에서 빠져 위 알림이 울리지 않습니다. Prometheus가 멈춘 경우도 여기서 알립니다.
+      - uid: korus-no-app
+        title: 수집 중인 앱 서버가 없음
+        condition: B
+        for: 2m
+        noDataState: Alerting
+        execErrState: Alerting
+        annotations:
+          summary: 앱 서버의 수치를 하나도 수집하지 못하고 있습니다.
+          description: 앱 서버가 모두 종료됐거나 Prometheus가 멈췄는지 확인하세요.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: count(up{job="korus-app"}) or vector(0)
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [1] }
+
+      - uid: korus-5xx
+        title: 서버 오류가 많음
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: KeepLast
+        annotations:
+          summary: "최근 5분 요청의 {{ with $values.A }}{{ humanizePercentage .Value }}{{ end }}가 서버 오류(5xx)입니다."
+          description: 앱 로그에서 오류 내용을 확인하세요.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                sum(rate(http_requests_total{job="korus-app",handler!="/health",status="5xx"}[5m]))
+                / sum(rate(http_requests_total{job="korus-app",handler!="/health"}[5m]))
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0.05] }
+
+      - uid: korus-slow
+        title: 응답이 느림
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: KeepLast
+        annotations:
+          summary: "{{ $labels.method }} {{ $labels.handler }}의 응답 시간(p95)이 {{ with $values.A }}{{ humanizeDuration .Value }}{{ end }}입니다."
+          description: 요청 100개 중 느린 5개가 이 시간보다 오래 걸립니다.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                histogram_quantile(0.95, sum by (le, method, handler)
+                (rate(http_request_duration_seconds_bucket{job="korus-app",handler!="/health"}[5m])))
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [10] }
