@@ -1,0 +1,25 @@
+# 모니터링 서버용: EC2 태그로 앱 서버를 찾습니다. ASG가 서버를 늘리거나 교체해도 고칠 필요가 없습니다.
+# 리전을 적지 않으면 모니터링 서버가 있는 리전을 씁니다.
+global:
+  scrape_interval: 15s
+
+storage:
+  tsdb:
+    retention:
+      time: 3d
+
+scrape_configs:
+  - job_name: korus-app
+    ec2_sd_configs:
+      - port: 8000
+        filters:
+          - name: tag:Project
+            values: [korus]
+          - name: tag:Role
+            values: [app]
+          - name: instance-state-name
+            values: [running]
+    relabel_configs:
+      # 그래프에 사설 IP 대신 EC2 인스턴스 ID를 표시합니다.
+      - source_labels: [__meta_ec2_instance_id]
+        target_label: instance

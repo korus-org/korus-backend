@@ -1,0 +1,185 @@
+# korus-backend
+
+korus 백엔드 API 서버입니다. Python 3.13과 [FastAPI](https://fastapi.tiangolo.com/ko/)를 쓰고, 패키지는 [uv](https://docs.astral.sh/uv/)로 관리합니다.
+
+현재 서비스 버전은 `0.1.0`입니다. 버전은 `pyproject.toml`의 `version`에서 관리합니다.
+
+## 처음 세팅하기
+
+아무것도 설치되지 않은 컴퓨터를 기준으로 설명합니다. Python은 uv가 알아서 받아 오므로 따로 설치하지 않아도 됩니다.
+
+명령어는 터미널에 한 줄씩 붙여 넣고 Enter를 누릅니다.
+
+- **Windows**: 시작 메뉴에서 `PowerShell`을 검색해 엽니다.
+- **macOS**: `Cmd + Space`를 누르고 `터미널`을 검색해 엽니다.
+
+### 1. Git 설치
+
+Git은 코드를 내려받고 변경 이력을 관리하는 도구입니다.
+
+**Windows**
+
+```powershell
+winget install --id Git.Git -e
+```
+
+`winget`을 찾을 수 없다고 나오면 [Git 다운로드 페이지](https://git-scm.com/downloads)에서 설치 파일을 받아 기본 설정으로 설치합니다.
+
+**macOS**
+
+```bash
+xcode-select --install
+```
+
+설치 창이 뜨면 **설치**를 누르고 끝날 때까지 기다립니다. 이미 설치됐다는 메시지가 나오면 넘어가도 됩니다.
+
+### 2. uv 설치
+
+uv는 Python과 필요한 라이브러리를 설치해 주는 도구입니다.
+
+**Windows**
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+**macOS**
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+### 3. 설치 확인
+
+**터미널을 완전히 닫았다가 새로 연 뒤** 확인합니다. 새로 열어야 방금 설치한 명령어를 찾을 수 있습니다.
+
+```bash
+git --version
+uv --version
+```
+
+두 명령 모두 버전 번호가 나오면 됩니다.
+
+### 4. 코드 내려받기
+
+코드를 둘 폴더로 이동한 뒤 실행합니다. 아래는 홈 폴더에 받는 예시입니다.
+
+```bash
+cd ~
+git clone https://github.com/korus-org/korus-backend.git
+cd korus-backend
+git switch develop
+```
+
+개발 중인 최신 코드는 `develop` 브랜치에 있습니다. 이후 명령은 모두 이 `korus-backend` 폴더 안에서 실행합니다.
+
+### 5. 라이브러리 설치
+
+```bash
+uv sync
+```
+
+Python 3.13이 없으면 함께 내려받고, 프로젝트 전용 가상환경(`.venv` 폴더)에 라이브러리를 설치합니다. 앞에 `uv run`을 붙이면 이 가상환경에서 실행되므로 가상환경을 직접 켤 필요가 없습니다.
+
+### 6. 서버 실행
+
+```bash
+uv run fastapi dev
+```
+
+서버가 켜지면 브라우저에서 아래 주소를 엽니다.
+
+| 주소 | 내용 |
+| --- | --- |
+| <http://127.0.0.1:8000/health> | `{"status":"ok"}`가 보이면 성공입니다. |
+| <http://127.0.0.1:8000/docs> | API 문서입니다. 브라우저에서 API를 직접 호출해 볼 수 있습니다. |
+
+코드를 저장하면 서버가 자동으로 다시 시작됩니다. 서버를 끄려면 터미널에서 `Ctrl + C`를 누릅니다.
+
+## 자주 쓰는 명령어
+
+| 하고 싶은 일 | 명령어 |
+| --- | --- |
+| 개발 서버 실행 | `uv run fastapi dev` |
+| 테스트 | `uv run pytest` |
+| 린트 오류 확인하고 고치기 | `uv run ruff check --fix .` |
+| 코드 형식 맞추기 | `uv run ruff format .` |
+| 라이브러리 추가 | `uv add <이름>` |
+| 개발용 라이브러리 추가 | `uv add --dev <이름>` |
+| 최신 코드 받기 (`develop` 브랜치에서) | `git pull` 후 `uv sync` |
+
+라이브러리를 추가하면 `pyproject.toml`과 `uv.lock`이 바뀝니다. 두 파일을 함께 커밋해야 다른 사람도 같은 버전을 씁니다.
+
+## 모니터링 화면 보기 (선택)
+
+요청 수, 오류, 응답 시간을 그래프로 볼 수 있습니다. API만 개발할 때는 켜지 않아도 됩니다.
+
+1. [Docker Desktop](https://docs.docker.com/get-started/get-docker/)을 설치하고 실행합니다. Windows에서 WSL을 설치하라는 안내가 나오면 따라 한 뒤 컴퓨터를 다시 시작합니다.
+2. 개발 서버를 켜 둔 채 터미널을 하나 더 열고, `korus-backend` 폴더에서 아래 명령을 실행합니다. 처음에는 이미지를 받느라 몇 분 걸릴 수 있습니다.
+
+   ```bash
+   docker compose -f monitoring/compose.yaml up -d
+   ```
+
+3. <http://127.0.0.1:3000>을 열고 아이디 `admin`, 비밀번호 `admin`으로 로그인합니다. 비밀번호를 바꾸라는 화면이 나오면 **Skip**을 누릅니다.
+4. API를 몇 번 호출하면 잠시 뒤 **API별 누적 결과** 표에 횟수가 나타납니다.
+
+다 봤으면 아래 명령으로 끕니다.
+
+```bash
+docker compose -f monitoring/compose.yaml down
+```
+
+- **수치가 나타나지 않으면** <http://127.0.0.1:9090/targets>에서 `korus-app`이 `UP`인지 봅니다. `DOWN`이면 개발 서버가 8000번 포트로 켜져 있는지 확인합니다.
+- **CPU와 메모리 그래프**는 Windows나 macOS에서 비어 있는 것이 정상입니다. 서버에 배포하면 표시됩니다.
+
+### 대시보드 고치기
+
+화면에서 고친 내용은 파일로 저장해야 남습니다.
+
+1. Grafana에서 대시보드를 고치고 **Save** → **Save JSON to file**을 누릅니다.
+2. 받은 파일의 내용을 `monitoring/grafana/dashboards/fastapi.json`에 덮어씁니다.
+3. 아래 명령을 실행해 화면에 반영됐는지 확인한 뒤 커밋합니다.
+
+   ```bash
+   docker compose -f monitoring/compose.yaml up -d --force-recreate
+   ```
+
+## 폴더 구조
+
+```text
+app/main.py      FastAPI 앱
+app/api/v1/      /api/v1로 시작하는 API. 새 API는 router.py에 등록합니다
+monitoring/      Prometheus·Grafana 설정과 대시보드
+tests/           테스트
+pyproject.toml   프로젝트 설정과 라이브러리 목록
+uv.lock          설치할 라이브러리의 정확한 버전 (직접 수정하지 않습니다)
+```
+
+## 문제가 생겼을 때
+
+**`git` 또는 `uv` 명령을 찾을 수 없다고 나옵니다.**
+터미널을 모두 닫고 새로 엽니다. VS Code의 터미널이라면 VS Code를 완전히 껐다 켭니다. 그래도 안 되면 설치 단계를 다시 실행합니다.
+
+**8000번 포트를 이미 사용 중이라고 나옵니다.**
+다른 터미널에 켜 둔 서버가 있으면 `Ctrl + C`로 끕니다. 다른 포트로 실행해도 됩니다. 이때는 주소의 `8000`도 `8001`로 바꿉니다.
+
+```bash
+uv run fastapi dev --port 8001
+```
+
+**`ModuleNotFoundError`가 나옵니다.**
+`korus-backend` 폴더 안인지 확인하고 `uv sync`를 다시 실행합니다. 명령어 앞에 `uv run`을 붙였는지도 확인합니다.
+
+## 개발에 참여하기
+
+코드를 고치기 전에 [CONTRIBUTING.md](CONTRIBUTING.md)에서 이슈, 브랜치, 커밋, PR 규칙을 확인해 주세요.
+
+Git을 처음 쓴다면 커밋하기 전에 이름과 이메일을 한 번 등록해야 합니다. 등록하지 않으면 `Author identity unknown` 오류가 납니다.
+
+```bash
+git config --global user.name "GitHub 사용자 이름"
+git config --global user.email "GitHub에 등록한 이메일"
+```
+
+저장소가 공개되어 있어 커밋에 적힌 이메일도 공개됩니다. 이메일을 숨기려면 GitHub의 [이메일 설정](https://github.com/settings/emails)에서 **Keep my email addresses private**를 켜고, 그곳에 표시되는 `noreply` 주소를 등록합니다.
