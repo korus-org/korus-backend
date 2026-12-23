@@ -114,6 +114,7 @@ uv run fastapi dev
 
 ```text
 app/main.py      FastAPI 앱
+app/api/v1/      /api/v1로 시작하는 API. 새 API는 router.py에 등록합니다
 tests/           테스트
 pyproject.toml   프로젝트 설정과 라이브러리 목록
 uv.lock          설치할 라이브러리의 정확한 버전 (직접 수정하지 않습니다)
