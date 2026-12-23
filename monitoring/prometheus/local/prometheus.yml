@@ -1,0 +1,15 @@
+# 로컬용: 내 컴퓨터에서 `uv run fastapi dev`로 켠 앱을 수집합니다.
+global:
+  scrape_interval: 15s
+
+storage:
+  tsdb:
+    retention:
+      time: 3d
+
+scrape_configs:
+  - job_name: korus-app
+    static_configs:
+      - targets: ["host.docker.internal:8000"]
+        labels:
+          instance: local
