@@ -25,7 +25,9 @@ services:
         grafana-postgresql-datasource,grafana-pyroscope-datasource,influxdb,jaeger,loki,mssql,\
         mysql,opentsdb,stackdriver,tempo,zipkin"
     volumes:
-      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      # 알림 설정(alerting)은 compose.alerts.yaml이나 compose.server.yaml을 쓸 때만 넣습니다.
+      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
     ports:
       - "127.0.0.1:3000:3000"

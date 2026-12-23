@@ -14,6 +14,12 @@ services:
       GF_USERS_ALLOW_SIGN_UP: "false"
       # 브라우저는 ALB에 HTTPS로 접속하므로 로그인 쿠키를 HTTPS에서만 보냅니다.
       GF_SECURITY_COOKIE_SECURE: "true"
+      # 디스코드 알림을 보낼 주소입니다. 관리자 암호처럼 Parameter Store에서 읽어 넣습니다.
+      DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:?디스코드 웹훅 주소가 필요합니다}
+      # 알림 메시지의 링크에 쓰는 주소입니다. 예: https://monitor.<도메인>/
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-http://localhost:3000/}
+    volumes:
+      - ./grafana/provisioning/alerting:/etc/grafana/provisioning/alerting:ro
     # ALB가 접속할 수 있게 서버 주소로도 엽니다. 접근은 보안 그룹이 ALB로 제한합니다.
     ports: !override
       - "3000:3000"
