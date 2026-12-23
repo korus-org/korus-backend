@@ -1,0 +1,20 @@
+# 모니터링 EC2에서만 쓰는 설정입니다. compose.yaml 위에 덮어씁니다.
+#   docker compose -f compose.yaml -f compose.server.yaml up -d --force-recreate
+services:
+  prometheus:
+    volumes:
+      - ./prometheus/server:/etc/prometheus:ro
+    restart: unless-stopped
+
+  grafana:
+    environment:
+      # 암호가 없으면 실행하지 않습니다. Parameter Store에서 읽어 환경 변수로 넣습니다.
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Grafana 관리자 암호가 필요합니다}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      # 브라우저는 ALB에 HTTPS로 접속하므로 로그인 쿠키를 HTTPS에서만 보냅니다.
+      GF_SECURITY_COOKIE_SECURE: "true"
+    # ALB가 접속할 수 있게 서버 주소로도 엽니다. 접근은 보안 그룹이 ALB로 제한합니다.
+    ports: !override
+      - "3000:3000"
+    restart: unless-stopped

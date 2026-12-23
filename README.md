@@ -110,11 +110,47 @@ uv run fastapi dev
 
 라이브러리를 추가하면 `pyproject.toml`과 `uv.lock`이 바뀝니다. 두 파일을 함께 커밋해야 다른 사람도 같은 버전을 씁니다.
 
+## 모니터링 화면 보기 (선택)
+
+요청 수, 오류, 응답 시간을 그래프로 볼 수 있습니다. API만 개발할 때는 켜지 않아도 됩니다.
+
+1. [Docker Desktop](https://docs.docker.com/get-started/get-docker/)을 설치하고 실행합니다. Windows에서 WSL을 설치하라는 안내가 나오면 따라 한 뒤 컴퓨터를 다시 시작합니다.
+2. 개발 서버를 켜 둔 채 터미널을 하나 더 열고, `korus-backend` 폴더에서 아래 명령을 실행합니다. 처음에는 이미지를 받느라 몇 분 걸릴 수 있습니다.
+
+   ```bash
+   docker compose -f monitoring/compose.yaml up -d
+   ```
+
+3. <http://127.0.0.1:3000>을 열고 아이디 `admin`, 비밀번호 `admin`으로 로그인합니다. 비밀번호를 바꾸라는 화면이 나오면 **Skip**을 누릅니다.
+4. API를 몇 번 호출하면 잠시 뒤 **API별 누적 결과** 표에 횟수가 나타납니다.
+
+다 봤으면 아래 명령으로 끕니다.
+
+```bash
+docker compose -f monitoring/compose.yaml down
+```
+
+- **수치가 나타나지 않으면** <http://127.0.0.1:9090/targets>에서 `korus-app`이 `UP`인지 봅니다. `DOWN`이면 개발 서버가 8000번 포트로 켜져 있는지 확인합니다.
+- **CPU와 메모리 그래프**는 Windows나 macOS에서 비어 있는 것이 정상입니다. 서버에 배포하면 표시됩니다.
+
+### 대시보드 고치기
+
+화면에서 고친 내용은 파일로 저장해야 남습니다.
+
+1. Grafana에서 대시보드를 고치고 **Save** → **Save JSON to file**을 누릅니다.
+2. 받은 파일의 내용을 `monitoring/grafana/dashboards/fastapi.json`에 덮어씁니다.
+3. 아래 명령을 실행해 화면에 반영됐는지 확인한 뒤 커밋합니다.
+
+   ```bash
+   docker compose -f monitoring/compose.yaml up -d --force-recreate
+   ```
+
 ## 폴더 구조
 
 ```text
 app/main.py      FastAPI 앱
 app/api/v1/      /api/v1로 시작하는 API. 새 API는 router.py에 등록합니다
+monitoring/      Prometheus·Grafana 설정과 대시보드
 tests/           테스트
 pyproject.toml   프로젝트 설정과 라이브러리 목록
 uv.lock          설치할 라이브러리의 정확한 버전 (직접 수정하지 않습니다)
