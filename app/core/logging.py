@@ -1,8 +1,118 @@
 import logging
+import re
 import sys
+import traceback
 from typing import Literal
 
 import structlog
+
+MASK = "***"
+
+# 이 이름이거나 `_이름`으로 끝나는 필드는 값을 통째로 가립니다. `token_count` 같은 건수는 남습니다.
+SENSITIVE_KEYS = (
+    "api_key",
+    "api_url",
+    "authorization",
+    "cookie",
+    "customer_name",
+    "database_url",
+    "email",
+    "filename",
+    "password",
+    "phone",
+    "secret",
+    "secret_key",
+    "token",
+)
+
+# 주소는 어느 서버인지만 남기고 계정, 경로, 쿼리 문자열을 가립니다.
+URL_PATTERN = re.compile(
+    r"([a-zA-Z][a-zA-Z0-9+.\-]*://)(?:[^\s/\"']*@)?([^\s/\"'?#]*)([/?#][^\s\"']*)?"
+)
+EMAIL_PATTERN = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+# 한글 조사가 바로 붙어도 찾고, request_id 같은 영문·숫자 값 일부는 건드리지 않습니다.
+PHONE_PATTERN = re.compile(
+    r"(?<![0-9A-Za-z-])"
+    r"(?:0\d{1,2}[-. )]\d{3,4}[-. ]\d{4}|01[016789]\d{7,8}|\+82[-. ]?1\d[-. ]?\d{3,4}[-. ]?\d{4})"
+    r"(?![0-9A-Za-z-])"
+)
+
+
+def mask_text(text: str) -> str:
+    """문장 속 주소, 이메일, 전화번호를 가립니다."""
+    text = URL_PATTERN.sub(
+        lambda m: m[1] + m[2] + (f"/{MASK}" if m[3] not in (None, "/") else m[3] or ""),
+        text,
+    )
+    text = EMAIL_PATTERN.sub(MASK, text)
+    return PHONE_PATTERN.sub(MASK, text)
+
+
+def is_sensitive_key(key: str) -> bool:
+    name = key.lower().replace("-", "_")
+    return any(name == word or name.endswith(f"_{word}") for word in SENSITIVE_KEYS)
+
+
+def mask_value(value: object) -> object:
+    if value is None or isinstance(value, bool | int | float):
+        return value
+    if isinstance(value, dict):
+        return {
+            key: MASK if is_sensitive_key(str(key)) else mask_value(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, list | tuple):
+        return [mask_value(item) for item in value]
+    if isinstance(value, BaseException):
+        return type(value).__name__
+    return mask_text(str(value))
+
+
+def mask_sensitive_values(
+    _: object, __: str, event_dict: structlog.types.EventDict
+) -> structlog.types.EventDict:
+    """실수로 넘긴 민감한 값이 출력되기 전에 가리는 마지막 안전장치입니다."""
+    for key, value in event_dict.items():
+        # `_record`처럼 `_`로 시작하는 값은 structlog가 내부에서 씁니다.
+        if key.startswith("_"):
+            continue
+        event_dict[key] = MASK if is_sensitive_key(key) else mask_value(value)
+    return event_dict
+
+
+def list_stack_lines(error: BaseException | None, seen: set[int]) -> list[str]:
+    """원인 예외까지 따라가며 호출 위치와 예외 종류만 모읍니다."""
+    if error is None or id(error) in seen:
+        return []
+    seen.add(id(error))
+    cause = error.__cause__
+    if cause is None and not error.__suppress_context__:
+        cause = error.__context__
+    lines = list_stack_lines(cause, seen)
+    lines += traceback.format_tb(error.__traceback__)
+    lines.append(f"{type(error).__qualname__}\n")
+    if isinstance(error, BaseExceptionGroup):
+        for item in error.exceptions:
+            lines += list_stack_lines(item, seen)
+    return lines
+
+
+def format_exception_without_message(
+    _: object, __: str, event_dict: structlog.types.EventDict
+) -> structlog.types.EventDict:
+    """예외 메시지에는 입력값이 섞일 수 있어 스택과 예외 종류만 남깁니다."""
+    exc_info = event_dict.pop("exc_info", None)
+    if not exc_info:
+        return event_dict
+    if isinstance(exc_info, BaseException):
+        error = exc_info
+    elif isinstance(exc_info, tuple):
+        error = exc_info[1]
+    else:
+        error = sys.exc_info()[1]
+    if error is not None:
+        event_dict["exception"] = "".join(list_stack_lines(error, set()))
+    return event_dict
 
 
 def configure_logging(
@@ -25,7 +135,8 @@ def configure_logging(
         structlog.stdlib.add_log_level,
         structlog.processors.TimeStamper(fmt="iso", utc=True),
         structlog.processors.StackInfoRenderer(),
-        structlog.processors.format_exc_info,
+        format_exception_without_message,
+        mask_sensitive_values,
     ]
 
     renderer: structlog.types.Processor = (
@@ -65,6 +176,10 @@ def configure_logging(
         uvicorn_logger = logging.getLogger(logger_name)
         uvicorn_logger.handlers.clear()
         uvicorn_logger.propagate = True
+
+    # httpx는 INFO에서 호출 주소 전체를 남깁니다. CLOVA 주소 경로에는 호출 식별값이 들어 있습니다.
+    for logger_name in ("httpx", "httpcore"):
+        logging.getLogger(logger_name).setLevel(logging.WARNING)
 
     access_logger = logging.getLogger("uvicorn.access")
     access_logger.handlers.clear()

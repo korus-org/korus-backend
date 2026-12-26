@@ -25,6 +25,8 @@ def get_engine() -> Engine:
         max_overflow=settings.db_max_overflow,
         connect_args={"connect_timeout": settings.db_connect_timeout_seconds},
         echo=settings.db_echo,
+        # DB 오류 메시지와 SQL 로그에 입력값(의뢰자 정보 등)이 붙지 않게 합니다.
+        hide_parameters=True,
     )
 
 

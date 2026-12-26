@@ -286,7 +286,7 @@ uv.lock                설치할 라이브러리의 정확한 버전 (직접 수
 - 외부 AI에 보내는 요청은 `ai/llm/`과 `ai/ocr/`에서만 보냅니다. 의뢰자 정보를 가리지 않고 보내는 일을 막기 위해서입니다.
 - 규정 원고와 시연 자료는 루트의 `data/` 폴더에 둡니다. 저장소가 공개되어 있어 Git에 올라가지 않도록 해 두었습니다.
 
-이름 짓기, AI와 권한, 보안까지 담은 전체 규칙은 [AGENTS.md](AGENTS.md)에 있습니다. `korus-backend` 폴더에서 Codex, Claude Code, Antigravity를 실행하면 에이전트가 이 파일을 자동으로 읽습니다.
+이름 짓기, AI와 권한, 보안까지 담은 전체 규칙은 [AGENTS.md](AGENTS.md)에 있습니다. `korus-backend` 폴더에서 Codex, Claude Code, Antigravity를 실행하면 에이전트가 이 파일을 자동으로 읽습니다. 로그 이름과 필드 규칙은 [LOGGING.md](LOGGING.md)에 있고, 에이전트가 로그를 남길 때 따릅니다.
 
 폴더 구조와 이름은 `uv run ruff check .`과 `uv run pytest`가 검사하고, PR을 올리면 CI가 다시 확인합니다. 오류에 나온 이름이나 위치로 코드를 고치면 됩니다.
 
