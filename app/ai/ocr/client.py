@@ -40,6 +40,12 @@ class ClovaOcrClient:
     def check_config(self) -> None:
         """외부 요청 전에 필수 환경변수 설정 여부를 확인합니다."""
         if not self._api_url or not self._secret_key:
+            # 설정이 없으면 모든 OCR 요청이 503이 되므로, 사람이 고쳐야 하는 문제로 남깁니다.
+            logger.error(
+                "clova_ocr_failed",
+                error_code=OcrConfigError.code,
+                reason="config_missing",
+            )
             raise OcrConfigError(
                 "CLOVA OCR 설정이 누락되었습니다. CLOVA_OCR_API_URL과 CLOVA_OCR_SECRET_KEY를 확인해 주세요."
             )
@@ -103,10 +109,20 @@ class ClovaOcrClient:
         *,
         lang: str,
     ) -> OcrResult:
-        image_format, media_type = detect_image_format(
-            image.content,
-            max_file_size_bytes=self._max_file_size_bytes,
-        )
+        try:
+            image_format, media_type = detect_image_format(
+                image.content,
+                max_file_size_bytes=self._max_file_size_bytes,
+            )
+        except OcrError as exc:
+            # CLOVA에 보내기 전에 걸러진 파일도 실패 원인별로 집계할 수 있게 남깁니다.
+            logger.warning(
+                "clova_ocr_failed",
+                error_code=exc.code,
+                reason="invalid_input",
+                file_size_bytes=len(image.content),
+            )
+            raise
 
         # CLOVA OCR multipart 요청에는 파일 바이트와 함께 message JSON을 전달합니다.
         clova_request_id = str(uuid.uuid4())

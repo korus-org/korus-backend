@@ -92,16 +92,41 @@ uv run fastapi dev
 | 주소 | 내용 |
 | --- | --- |
 | <http://127.0.0.1:8000/health> | `{"status":"ok"}`가 보이면 성공입니다. |
+| <http://127.0.0.1:8000/health/db> | 로컬 PostgreSQL(`docker compose up -d`)과 `pgvector` 연결 상태를 확인합니다. |
 | <http://127.0.0.1:8000/docs> | API 문서입니다. 브라우저에서 API를 직접 호출해 볼 수 있습니다. |
 
 코드를 저장하면 서버가 자동으로 다시 시작됩니다. 서버를 끄려면 터미널에서 `Ctrl + C`를 누릅니다.
+
+## PostgreSQL · Docker 실행 (개발용 / 배포용)
+
+- **개발용 (`compose.yaml`)**: 빠른 핫 리로드와 IDE 디버깅을 위해 앱은 로컬(`uv run fastapi dev`)에서 실행하고, **PostgreSQL 16 + pgvector만 Docker로 실행**합니다.
+  ```bash
+  docker compose up -d
+  uv run fastapi dev
+  ```
+  <http://127.0.0.1:8000/health/db>에서 `{"status":"ok","is_pgvector_enabled":true}`가 나오면 DB 연동 완료입니다. 다 썼으면 `docker compose down`으로 끕니다.
+
+- **배포용 (`Dockerfile` + `compose.prod.yaml`)**: 서버 배포 시에는 앱까지 컨테이너 이미지로 빌드해 함께 실행합니다. 운영에서는 `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` 환경변수가 필수이며, DB 포트는 외부에 열리지 않습니다. (AWS RDS 등 외부 DB를 쓸 때는 `DATABASE_URL`을 지정합니다.)
+  ```bash
+  docker compose -f compose.yaml -f compose.prod.yaml up -d --build
+  ```
+
+## 프론트엔드(React) 연결
+
+화면과 API는 주소가 달라서, 서버가 허용한 주소의 화면만 API 응답을 읽을 수 있습니다(CORS). 허용할 주소는 환경변수 `CORS_ALLOW_ORIGINS`로 정합니다.
+
+- **로컬**: 따로 설정하지 않아도 <http://localhost:5173>에서 연 화면은 API를 부를 수 있습니다.
+- **배포**: 서버 환경변수에 `CORS_ALLOW_ORIGINS=https://app.example.com`처럼 실제 화면 주소를 적습니다. 여러 개면 쉼표로 구분하고, 주소 끝에 `/`를 붙이지 않습니다.
 
 ## 자주 쓰는 명령어
 
 | 하고 싶은 일 | 명령어 |
 | --- | --- |
+| 로컬 DB 켜기 / 끄기 | `docker compose up -d` / `docker compose down` |
 | 개발 서버 실행 | `uv run fastapi dev` |
-| 테스트 | `uv run pytest` |
+| 전체 테스트 | `uv run pytest` |
+| 단위 테스트만 실행 | `uv run pytest tests/unit` |
+| 실제 PostgreSQL 연동 테스트 | `RUN_DB_TESTS=1 uv run pytest tests/integration/test_db_connection.py` |
 | 린트 오류 확인하고 고치기 | `uv run ruff check --fix .` |
 | 코드 형식 맞추기 | `uv run ruff format .` |
 | 라이브러리 추가 | `uv add <이름>` |
@@ -133,6 +158,73 @@ docker compose -f monitoring/compose.yaml down
 - **수치가 나타나지 않으면** <http://127.0.0.1:9090/targets>에서 `korus-app`이 `UP`인지 봅니다. `DOWN`이면 개발 서버가 8000번 포트로 켜져 있는지 확인합니다.
 - **CPU와 메모리 그래프**는 Windows나 macOS에서 비어 있는 것이 정상입니다. 서버에 배포하면 표시됩니다.
 
+### PostgreSQL 대시보드와 알림 켜기
+
+`postgres_exporter`가 DB 통계를 읽고, 기존 Prometheus와 Grafana가 수집·표시·알림을 맡습니다. 컨테이너 PostgreSQL과 RDS PostgreSQL에 같은 대시보드와 알림 규칙을 씁니다.
+
+1. 대상 DB에 관리자 계정으로 접속해 모니터링 전용 계정을 만듭니다. 아래 `korus`는 실제 DB 이름으로 바꿉니다. `\password`는 `psql`에서 암호를 입력받습니다.
+
+   ```sql
+   CREATE ROLE korus_monitor LOGIN;
+   GRANT pg_monitor TO korus_monitor;
+   GRANT CONNECT ON DATABASE korus TO korus_monitor;
+   \password korus_monitor
+   ```
+
+2. `monitoring/.env.example`을 참고해 `monitoring/.env`에 `POSTGRES_EXPORTER_URI`, `POSTGRES_EXPORTER_USER`, `POSTGRES_EXPORTER_PASSWORD`를 적습니다. URI에는 사용자명과 암호를 넣지 않습니다. `monitoring/prometheus/postgres-targets.example.yml`을 같은 폴더의 `postgres-targets.yml`로 복사합니다. 각 exporter를 DB 인스턴스 한 곳에 연결합니다.
+
+3. DB 위치에 맞는 방식으로 실행합니다.
+
+| DB 위치 | exporter 구성 | Prometheus 수집 대상 |
+| --- | --- | --- |
+| 모니터링과 같은 Docker 호스트 | DB를 먼저 실행하고 `compose.postgres.yaml`과 `compose.postgres.docker.yaml`을 모니터링 Compose에 추가합니다. 로컬 기본 URI는 `db:5432/korus?sslmode=disable&connect_timeout=5`입니다. | 예제의 `postgres-exporter:9187` |
+| 별도 호스트의 PostgreSQL 컨테이너 | DB 호스트에서 DB Compose 파일과 `monitoring/compose.postgres.yaml`을 합쳐 `postgres-exporter`를 실행합니다. `POSTGRES_EXPORTER_BIND_ADDRESS`는 DB 호스트의 사설 IP로 설정하고 TCP 9187에 모니터링 서버만 접근하도록 제한합니다. | exporter의 사설 IP 또는 DNS 이름과 `:9187` |
+| RDS PostgreSQL | 모니터링 서버에서 `compose.postgres.yaml`과 `compose.postgres.tls.yaml`을 함께 사용합니다. RDS 엔드포인트와 포트를 URI에 적고 `?sslmode=verify-full&sslrootcert=/etc/postgres-exporter/ca.pem&connect_timeout=5`을 붙입니다. `POSTGRES_EXPORTER_CA_FILE`에 [RDS CA 번들](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html)의 절대 경로를 넣고, RDS에서 exporter 호스트의 DB 포트 접근을 허용합니다. 기본 포트는 TCP 5432입니다. | 예제의 `postgres-exporter:9187` |
+
+같은 Docker 호스트에 KORUS DB Compose를 실행 중이라면 아래 명령으로 대시보드를 띄울 수 있습니다. DB Compose의 프로젝트 이름이나 네트워크를 바꿨다면 `POSTGRES_EXPORTER_DB_NETWORK`에 실제 DB 네트워크 이름을 넣습니다.
+
+```bash
+docker compose --env-file monitoring/.env \
+  -f monitoring/compose.yaml \
+  -f monitoring/compose.postgres.yaml \
+  -f monitoring/compose.postgres.docker.yaml up -d
+```
+
+로컬에서도 알림을 받으려면 위 명령에 `-f monitoring/compose.alerts.yaml`을 추가하고 `monitoring/.env`의 `DISCORD_WEBHOOK_URL`에 테스트 채널 웹훅을 설정합니다. 모니터링 서버에서는 `compose.server.yaml`이 동일한 알림 규칙과 기존 수신자를 사용합니다. 종료할 때는 실행한 것과 같은 Compose 파일 목록으로 `down`을 실행합니다.
+
+- <http://127.0.0.1:9090/targets>에서 `korus-postgres`의 수집 상태를 확인합니다.
+- Grafana의 **KORUS PostgreSQL**에서 접속 상태, 연결 사용률, 트랜잭션, 데드락, DB별 크기를 확인합니다.
+- DB 크기는 PostgreSQL 데이터가 차지하는 공간입니다. RDS의 남은 저장 공간과 인스턴스 I/O는 필요한 경우 [CloudWatch RDS 지표](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-metrics.html)를 추가해 관측합니다.
+
+### 로그 대시보드 켜기
+
+로그를 검색하고 그래프로 보고 싶을 때만 켭니다. Alloy가 `logs/` 폴더의 로그를 읽어 Loki에 저장하고, Grafana에서 봅니다. 위의 기본 실행에는 Loki와 Alloy가 포함되지 않습니다. Windows는 Git Bash에서 실행합니다.
+
+1. 개발 서버를 끄고, `korus-backend` 폴더에서 로그를 파일에도 남기며 다시 켭니다.
+
+   ```bash
+   mkdir -p logs
+   PYTHONUTF8=1 LOG_FORMAT=json uv run fastapi dev --reload-dir app 2>&1 | tee -a logs/app.log
+   ```
+
+   `--reload-dir app`을 빼지 않습니다. 개발 서버가 `logs/`까지 감시하면 로그를 쓸 때마다 변경 감지 로그가 다시 남아 파일이 끝없이 커질 수 있습니다.
+
+2. 다른 터미널에서 로그 구성을 더해 실행합니다.
+
+   ```bash
+   docker compose -f monitoring/compose.yaml -f monitoring/compose.logs.yaml up -d
+   ```
+
+3. <http://127.0.0.1:3000/d/korus-logs>를 엽니다. 경고·오류 건수, OCR 실패 원인, 느린 요청을 보고, 위쪽 검색어에 `request_id`를 넣어 한 요청의 로그만 모읍니다.
+
+로그 화면을 끌 때는 아래처럼 기본 구성만 다시 실행합니다. 저장한 로그는 Docker 볼륨에 남고, Loki는 7일이 지난 로그를 지웁니다. `logs/app.log`는 자동으로 지워지지 않으니 필요 없으면 삭제합니다.
+
+```bash
+docker compose -f monitoring/compose.yaml up -d --remove-orphans
+```
+
+PostgreSQL이나 알림 구성 파일을 함께 쓰고 있었다면 위 명령들에도 같이 적습니다.
+
 ### 대시보드 고치기
 
 화면에서 고친 내용은 파일로 저장해야 남습니다.
@@ -155,18 +247,22 @@ docker compose -f monitoring/compose.yaml down
 | 수집 중인 앱 서버가 없음 | 앱 서버가 2분 넘게 0대이거나 Prometheus가 멈춤 |
 | 서버 오류가 많음 | 최근 5분 요청의 5% 넘게 5xx 오류 |
 | 응답이 느림 | API의 p95가 10초를 넘는 상태가 5분 지속 |
+| PostgreSQL 지표 수집 실패 | Prometheus가 exporter에서 2분간 지표를 가져오지 못함 |
+| PostgreSQL 접속 실패 | exporter는 정상적으로 수집되지만 DB에 2분간 접속하지 못함 |
+| PostgreSQL 연결 사용률 증가 | 동시 연결 수가 최대 연결 수의 80%를 넘는 상태가 5분 지속 |
+| PostgreSQL 연결 통계 수집 실패 | DB 접속은 되지만 연결 수 또는 최대 연결 수 지표가 2분간 없음 |
 
 1. 디스코드에서 시험용 채널의 **채널 편집** → **연동** → **웹후크**로 들어가 웹훅을 만들고 주소를 복사합니다.
 2. `monitoring/.env.example`을 같은 폴더에 `.env`라는 이름으로 복사하고 `DISCORD_WEBHOOK_URL=` 뒤에 주소를 붙여 넣습니다. 주소를 아는 사람은 누구나 채널에 글을 쓸 수 있으므로 커밋하거나 채팅에 올리지 않습니다.
 3. 아래 명령으로 켭니다.
 
    ```bash
-   docker compose -f monitoring/compose.yaml -f monitoring/compose.alerts.yaml up -d --force-recreate
+   docker compose --env-file monitoring/.env -f monitoring/compose.yaml -f monitoring/compose.alerts.yaml up -d --force-recreate
    ```
 
 4. 개발 서버를 끄고 3~4분 기다리면 **앱 서버가 응답하지 않음** 메시지가 옵니다. 다시 켜면 몇 분 뒤 해결됐다는 메시지가 옵니다.
 
-알림 조건은 `monitoring/grafana/provisioning/alerting/rules.yml`에서 고치고, 3번 명령을 다시 실행해 반영합니다. 알림을 끄려면 `docker compose -f monitoring/compose.yaml down`을 실행합니다.
+앱 알림은 `monitoring/grafana/provisioning/alerting/rules.yml`, DB 알림은 같은 폴더의 `postgresql.yml`에서 고치고, 3번 명령을 다시 실행해 반영합니다. 알림을 끄려면 `docker compose -f monitoring/compose.yaml down`을 실행합니다.
 
 ## 폴더 구조
 
@@ -195,9 +291,9 @@ app/
     rag/               규정 절 분할, pgvector 저장, 검색 (1, 7)
     writer/            양식에 맞춰 문서 쓰기, 한글 파일 저장 (12, 14)
   db/                  DB 연결, 표 정의
-  core/                설정, 기준 날짜, 파일 저장소
-monitoring/            Prometheus·Grafana 설정과 대시보드
-tests/                 테스트
+  core/                설정(config.py, settings/), 기준 날짜, 파일 저장소
+monitoring/            Prometheus·Grafana·Loki 설정과 대시보드
+tests/                 테스트 (unit/: app/ 구조 미러링 단위 테스트, integration/: 통합·DB 연동 테스트)
 pyproject.toml         프로젝트 설정과 라이브러리 목록
 uv.lock                설치할 라이브러리의 정확한 버전 (직접 수정하지 않습니다)
 ```
@@ -219,7 +315,7 @@ uv.lock                설치할 라이브러리의 정확한 버전 (직접 수
 - 외부 AI에 보내는 요청은 `ai/llm/`과 `ai/ocr/`에서만 보냅니다. 의뢰자 정보를 가리지 않고 보내는 일을 막기 위해서입니다.
 - 규정 원고와 시연 자료는 루트의 `data/` 폴더에 둡니다. 저장소가 공개되어 있어 Git에 올라가지 않도록 해 두었습니다.
 
-이름 짓기, AI와 권한, 보안까지 담은 전체 규칙은 [AGENTS.md](AGENTS.md)에 있습니다. `korus-backend` 폴더에서 Codex, Claude Code, Antigravity를 실행하면 에이전트가 이 파일을 자동으로 읽습니다.
+이름 짓기, AI와 권한, 보안까지 담은 전체 규칙은 [AGENTS.md](AGENTS.md)에 있습니다. `korus-backend` 폴더에서 Codex, Claude Code, Antigravity를 실행하면 에이전트가 이 파일을 자동으로 읽습니다. 로그 이름과 필드 규칙은 [LOGGING.md](LOGGING.md)에 있고, 에이전트가 로그를 남길 때 따릅니다.
 
 폴더 구조와 이름은 `uv run ruff check .`과 `uv run pytest`가 검사하고, PR을 올리면 CI가 다시 확인합니다. 오류에 나온 이름이나 위치로 코드를 고치면 됩니다.
 
@@ -235,8 +331,28 @@ uv.lock                설치할 라이브러리의 정확한 버전 (직접 수
 uv run fastapi dev --port 8001
 ```
 
+**브라우저 콘솔에 `blocked by CORS policy`가 나옵니다.**
+브라우저 주소창에 보이는 화면 주소가 `CORS_ALLOW_ORIGINS`에 없다는 뜻입니다. `localhost`와 `127.0.0.1`은 서로 다른 주소이고, 포트 번호도 같아야 합니다. 화면이 `5174`처럼 다른 포트로 열렸다면 `.env`에 아래처럼 적고 API 서버를 다시 켭니다.
+
+```bash
+CORS_ALLOW_ORIGINS=http://localhost:5173,http://localhost:5174
+```
+
 **`ModuleNotFoundError`가 나옵니다.**
 `korus-backend` 폴더 안인지 확인하고 `uv sync`를 다시 실행합니다. 명령어 앞에 `uv run`을 붙였는지도 확인합니다.
+
+**`Cannot connect to the Docker daemon`이 나옵니다.**
+[Docker Desktop](https://docs.docker.com/get-started/get-docker/) 앱이 꺼져 있습니다. Docker Desktop을 실행해 상태 표시가 초록색(Running)이 된 뒤 `docker compose up -d`를 다시 실행합니다.
+
+**`5432` 포트를 이미 사용 중(`port is already allocated`)이라고 나옵니다.**
+컴퓨터에 기존 PostgreSQL이 켜져 있는 경우입니다. 기존 PostgreSQL을 끄거나, `.env`에 `POSTGRES_PORT=5433`과 `DATABASE_URL=postgresql+psycopg://korus:korus@127.0.0.1:5433/korus`를 넣어 다른 포트로 실행합니다.
+
+**로컬 DB 데이터가 꼬여서 처음부터 깨끗하게 초기화하고 싶습니다.**
+아래 명령으로 볼륨을 지우고 새로 띄우면 `pgvector`가 켜진 빈 DB로 다시 시작됩니다.
+
+```bash
+docker compose down -v && docker compose up -d
+```
 
 ## 개발에 참여하기
 

@@ -8,6 +8,7 @@ services:
     image: prom/prometheus:v3.17.0
     volumes:
       - ./prometheus/local:/etc/prometheus:ro
+      - ./prometheus:/etc/prometheus-targets:ro
       - prometheus-data:/prometheus
     # 9090은 이 컴퓨터 안에서만 열립니다. 인증이 없으므로 외부에 공개하지 않습니다.
     ports:
@@ -26,8 +27,9 @@ services:
         mysql,opentsdb,stackdriver,tempo,zipkin"
     volumes:
       # 알림 설정(alerting)은 compose.alerts.yaml이나 compose.server.yaml을 쓸 때만 넣습니다.
-      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
-      - ./grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      # compose.logs.yaml이 같은 폴더에 파일을 더할 수 있도록 폴더가 아니라 파일 단위로 넣습니다.
+      - ./grafana/provisioning/datasources/prometheus.yml:/etc/grafana/provisioning/datasources/prometheus.yml:ro
+      - ./grafana/provisioning/dashboards/dashboards.yml:/etc/grafana/provisioning/dashboards/dashboards.yml:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
     ports:
       - "127.0.0.1:3000:3000"

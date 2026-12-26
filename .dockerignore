@@ -1,0 +1,21 @@
+# Git 및 로컬 개발 환경
+.git
+.github
+.venv
+.pytest_cache
+.ruff_cache
+__pycache__
+*.py[cod]
+
+# 비밀값 및 비공개 데이터 (이미지에 포함 금지)
+.env
+.env.*
+data/
+
+# 운영 이미지에 불필요한 파일
+tests/
+monitoring/
+docker/
+compose*.yaml
+Dockerfile
+*.md

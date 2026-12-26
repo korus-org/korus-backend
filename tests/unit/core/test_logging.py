@@ -1,9 +1,12 @@
 import json
-from collections.abc import Iterator
+import logging
+from collections.abc import Callable, Iterator
+from typing import Any
 from unittest.mock import Mock
 
 import httpx
 import pytest
+import structlog
 from fastapi.testclient import TestClient
 
 from app.core.config import Settings, get_settings
@@ -129,3 +132,64 @@ def test_failed_ocr_logs_only_metrics_and_safe_error_codes(
         assert forbidden not in captured
         assert forbidden not in response.text
     assert "customer-a.jpg" not in captured and "customer-b.png" not in captured
+
+
+def test_sensitive_values_are_masked(capsys: pytest.CaptureFixture[str]) -> None:
+    configure_logging(log_level="INFO", log_format="json")
+
+    structlog.get_logger("test").info(
+        "masking_checked",
+        secret_key="s3cret",
+        filename="업체명.jpg",
+        headers={"Authorization": "Bearer abc"},
+        note="담당 kim@example.com, 010-1234-5678로 연락",
+        target="postgresql+psycopg://user:pw@db:5432/korus",
+        token_count=3,
+        request_id="a01012345678b",
+    )
+
+    entry = json.loads(capsys.readouterr().out)
+    assert entry["secret_key"] == "***"
+    assert entry["filename"] == "***"
+    assert entry["headers"] == {"Authorization": "***"}
+    assert entry["note"] == "담당 ***, ***로 연락"
+    assert entry["target"] == "postgresql+psycopg://db:5432/***"
+    assert entry["token_count"] == 3
+    assert entry["request_id"] == "a01012345678b"
+
+
+@pytest.mark.parametrize(
+    "get_logger", [structlog.get_logger, logging.getLogger], ids=["structlog", "stdlib"]
+)
+def test_exception_log_drops_message(
+    capsys: pytest.CaptureFixture[str], get_logger: Callable[[str], Any]
+) -> None:
+    configure_logging(log_level="INFO", log_format="json")
+
+    try:
+        try:
+            raise KeyError("private-cause")
+        except KeyError as exc:
+            raise ValueError("private-message") from exc
+    except ValueError:
+        get_logger("test").exception("task_failed")
+
+    output = capsys.readouterr().out
+    entry = json.loads(output)
+    assert "KeyError" in entry["exception"]
+    assert "ValueError" in entry["exception"]
+    assert "test_exception_log_drops_message" in entry["exception"]
+    # 스택에는 소스 코드 줄이 보이므로, 메시지가 붙는 `종류: 메시지` 형태가 없는지 확인합니다.
+    assert "ValueError: " not in output
+    assert "KeyError: " not in output
+    assert "'private-cause'" not in output
+
+
+def test_httpx_request_url_is_not_logged(capsys: pytest.CaptureFixture[str]) -> None:
+    configure_logging(log_level="INFO", log_format="json")
+    transport = httpx.MockTransport(lambda _: httpx.Response(200))
+
+    with httpx.Client(transport=transport) as client:
+        client.get("https://clova.example.test/custom/v1/private-invoke-key")
+
+    assert capsys.readouterr().out == ""

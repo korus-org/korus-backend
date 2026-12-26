@@ -1,0 +1,42 @@
+# 로그까지 보고 싶을 때만 compose.yaml 위에 덮어씁니다. 켜고 끄는 방법은 README의 "로그 대시보드 켜기"에 있습니다.
+#   docker compose -f monitoring/compose.yaml -f monitoring/compose.logs.yaml up -d
+services:
+  loki:
+    image: grafana/loki:3.7.11
+    command: ["-config.file=/etc/loki/loki.yml"]
+    # Loki에는 로그인이 없으므로 포트를 열지 않습니다. Grafana와 Alloy만 Docker 네트워크로 접속합니다.
+    volumes:
+      - ./loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki-data:/loki
+    mem_limit: 256m
+
+  alloy:
+    image: grafana/alloy:v1.23.0
+    command:
+      - run
+      - --disable-reporting
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - ../logs:/logs:ro
+      # 어디까지 읽었는지 기억해, 다시 켜도 같은 로그를 두 번 보내지 않습니다.
+      - alloy-data:/var/lib/alloy/data
+    depends_on:
+      - loki
+    mem_limit: 256m
+
+  grafana:
+    environment:
+      # compose.yaml에서 꺼 둔 플러그인 목록에서 loki만 뺍니다.
+      GF_PLUGINS_DISABLE_PLUGINS: "cloudwatch,elasticsearch,grafana-azure-monitor-datasource,\
+        grafana-postgresql-datasource,grafana-pyroscope-datasource,influxdb,jaeger,mssql,\
+        mysql,opentsdb,stackdriver,tempo,zipkin"
+    volumes:
+      - ./grafana/logs/datasource.yml:/etc/grafana/provisioning/datasources/loki.yml:ro
+      - ./grafana/logs/provider.yml:/etc/grafana/provisioning/dashboards/logs.yml:ro
+      - ./grafana/logs/dashboards:/var/lib/grafana/dashboards-logs:ro
+
+volumes:
+  loki-data:
+  alloy-data:

@@ -1,0 +1,139 @@
+# PostgreSQL 수집이 선택 사항이므로 대상 미등록 상태에서는 알리지 않습니다.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: korus-postgres
+    folder: KORUS
+    interval: 30s
+    rules:
+      - uid: korus-postgres-exporter-down
+        title: PostgreSQL 지표 수집 실패
+        condition: B
+        for: 2m
+        noDataState: OK
+        execErrState: KeepLast
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.instance }} exporter에서 2분 넘게 지표를 가져오지 못했습니다."
+          description: exporter 실행 상태와 Prometheus에서 exporter까지의 네트워크 연결을 확인하세요.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: up{job="korus-postgres"}
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [1] }
+
+      - uid: korus-postgres-db-down
+        title: PostgreSQL 접속 실패
+        condition: B
+        for: 2m
+        noDataState: OK
+        execErrState: KeepLast
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.instance }} exporter가 PostgreSQL에 2분 넘게 접속하지 못했습니다."
+          description: PostgreSQL 상태와 exporter의 접속 설정, 계정, 네트워크를 확인하세요.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              # exporter 수집 실패는 별도 규칙에서 알립니다.
+              expr: >-
+                min by (instance) (pg_up{job="korus-postgres"})
+                and on (instance) (up{job="korus-postgres"} == 1)
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [1] }
+
+      - uid: korus-postgres-connections-high
+        title: PostgreSQL 연결 사용률 증가
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: KeepLast
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}의 연결 사용률이 5분 넘게 80%를 초과했습니다. 현재 {{ with $values.A }}{{ humanizePercentage .Value }}{{ end }}입니다."
+          description: PostgreSQL 연결 수, 오래 열린 세션과 앱의 커넥션 풀 설정을 확인하세요.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              # max_connections는 인스턴스의 한도이므로 전체 데이터베이스의 연결 수를 합산합니다.
+              expr: >-
+                (
+                  sum by (instance) (pg_stat_database_numbackends{job="korus-postgres",datname!=""})
+                  / (max by (instance) (pg_settings_max_connections{job="korus-postgres"}) > 0)
+                )
+                and on (instance) (min by (instance) (pg_up{job="korus-postgres"}) == 1)
+                and on (instance) (up{job="korus-postgres"} == 1)
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0.8] }
+
+      - uid: korus-postgres-stats-missing
+        title: PostgreSQL 연결 통계 수집 실패
+        condition: B
+        for: 2m
+        noDataState: OK
+        execErrState: KeepLast
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}의 현재 연결 수 또는 최대 연결 수를 2분 넘게 가져오지 못했습니다."
+          description: exporter 로그에서 PostgreSQL 권한과 남은 연결 슬롯을 확인하세요.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              # pg_up이 1이어도 다른 통계 수집 연결은 실패할 수 있습니다.
+              expr: >-
+                (
+                  max by (instance) (up{job="korus-postgres"} == 1)
+                  and on (instance) (min by (instance) (pg_up{job="korus-postgres"}) == 1)
+                )
+                unless on (instance) (
+                  count by (instance) (pg_stat_database_numbackends{job="korus-postgres",datname!=""})
+                  and on (instance) (max by (instance) (pg_settings_max_connections{job="korus-postgres"}) > 0)
+                )
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }

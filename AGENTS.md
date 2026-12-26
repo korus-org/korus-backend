@@ -38,9 +38,9 @@ app/
     rag/               규정 절 분할, pgvector 저장, 검색 (1, 7)
     writer/            양식에 맞춰 문서 쓰기, 한글 파일 저장 (12, 14)
   db/                  DB 연결, 표 정의
-  core/                설정, 기준 날짜, 파일 저장소
-monitoring/            Prometheus·Grafana 설정과 대시보드
-tests/                 테스트
+  core/                설정(`config.py`, `settings/`), 기준 날짜, 파일 저장소
+monitoring/            Prometheus·Grafana·Loki 설정과 대시보드
+tests/                 테스트 (`unit/`: `app/` 구조 미러링 단위, `integration/`: 통합·DB)
 ```
 
 파일 이름은 이 표에서 고른다. 기능 폴더에는 `router.py`, `schemas.py`, `service.py`가 항상 있고, 나머지는 필요할 때 만든다.
@@ -59,7 +59,8 @@ tests/                 테스트
 
 | 위치 | 두는 것 |
 | --- | --- |
-| `app/core/config.py` | 환경변수와 설정값 (`Settings`, `get_settings()`) |
+| `app/core/config.py` | 영역별 설정을 묶은 진입점 (`Settings`, `get_settings()`) |
+| `app/core/settings/<영역>.py` | 외부 API·인프라별 환경변수 설정 (`logging.py`, `database.py`, `ocr.py` 등). 새 설정은 여기 추가해 `config.py`의 `Settings`에 합친다 |
 | `app/core/logging.py` | 로그 설정 |
 | `app/core/clock.py` | 기준 날짜 (`today()`), 한국 시간대 (`KST`) |
 | `app/core/storage.py` | 파일 저장소 |
@@ -101,7 +102,7 @@ tests/                 테스트
 | 요청과 응답 | `<대상>Create`, `<대상>Update`, `<대상>Response`, 그 밖의 요청은 `<동작>Request` | `ReportCreate`, `AskRequest` |
 | DB 표 | 복수형, 표 클래스는 단수형 | `lab_tests`, `LabTest` |
 | API 주소 | 복수형 명사, 단어 사이는 `-`, 그 밖의 동작은 끝에 동사 | `/records/lab-tests`, `/reports/{report_id}/calculate` |
-| 테스트 | `tests/test_<대상>.py`, `test_<상황>_<결과>` | `test_tester_cannot_approve_report` |
+| 테스트 | `tests/unit/<app경로>/test_<파일>.py`, `tests/integration/test_<대상>.py`, `test_<상황>_<결과>` | `test_tester_cannot_approve_report` |
 
 - 끝말로 뜻을 나타낸다. 업무 번호는 `_no`, 다른 표의 번호는 `_id`, 날짜는 `_date`, 시각은 `_at`, 한 사람은 `_by`, 개수는 `_count`다.
 - 참과 거짓을 담는 변수와 돌려주는 함수는 `is_`, `has_`, `can_`, `needs_`로 시작한다.
@@ -167,11 +168,11 @@ tests/                 테스트
 - `service.py`는 함수로 쓰고 `ReportService` 같은 클래스로 감싸지 않는다. DB 표 객체 대신 `schemas.py`의 모델을 돌려준다.
 - 함수는 `def`로 쓴다. 외부 요청 여러 개를 동시에 보낼 때만 `async def`를 쓴다. `async def` 안에서 DB를 조회하거나 `await` 없이 기다리면 다른 사람의 요청까지 멈추므로, 그런 함수는 `await run_in_threadpool(...)`로 부른다.
 - 모든 함수의 인자와 반환값에 타입을 적는다. 응답 모델은 반환 타입에만 적고 `response_model`은 쓰지 않는다.
-- 상태나 직위처럼 여러 곳에서 쓰는 정해진 값은 `StrEnum`으로 만들고 값은 영어 소문자로 쓴다. 상수는 쓰는 파일 위쪽에, 환경마다 바뀌는 값은 `config.py`에 둔다.
+- 상태나 직위처럼 여러 곳에서 쓰는 정해진 값은 `StrEnum`으로 만들고 값은 영어 소문자로 쓴다. 상수는 쓰는 파일 위쪽에, 환경마다 바뀌는 값은 `app/core/settings/<영역>.py`에 두고 `app/core/config.py`의 `Settings`에 합친다.
 - `service.py`는 찾는 것이 없으면 `None`을 돌려주고, 규칙에 어긋나면 `exceptions.py`의 예외를 낸다. `HTTPException`은 `router.py`에서만 낸다. AI 도구도 `service.py`를 부르기 때문이다.
 - 오류 코드는 잘못된 입력 400, 로그인 안 함 401, 권한 없음 403, 대상 없음 404, 지금 할 수 없는 상태 409, 외부 AI 오류 503을 쓴다. `detail`에는 한국어 문장을 적는다.
 - 조회는 `GET`, 만들기는 `POST`(201), 고치기는 `PATCH`, 지우기는 `DELETE`(204), 그 밖의 동작은 `POST`(200)로 만든다. JSON 키는 `snake_case`로 쓰고, 응답을 `data`로 감싸지 않으며, 목록은 배열로 보낸다.
-- 로그는 `print` 대신 `logger = structlog.get_logger(__name__)`으로 남긴다. 새 기능이나 외부 호출·실패 경로를 만들 때는 `logger.info("clova_ocr_succeeded", duration_ms=duration_ms)`처럼 영어 이벤트 이름과 운영 지표(처리 시간, 건수, 오류 코드 등)를 나눠 적는다.
+- 로그는 `print` 대신 `logger = structlog.get_logger(__name__)`으로 남긴다. 새 기능이나 외부 호출·실패 경로를 만들 때는 [LOGGING.md](LOGGING.md)를 읽고 `logger.info("clova_ocr_succeeded", duration_ms=duration_ms)`처럼 영어 이벤트 이름과 운영 지표(처리 시간, 건수, 오류 코드 등)를 나눠 적는다.
 - 파일을 열 때 `encoding="utf-8"`을 적는다. Windows에서 한글이 깨지는 것을 막는다.
 
 ```python

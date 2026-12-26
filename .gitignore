@@ -10,5 +10,11 @@ __pycache__/
 .env.*
 !.env.example
 
+# 배포 환경별 PostgreSQL exporter 주소
+/monitoring/prometheus/postgres-targets.yml
+
+# 로그 대시보드가 읽는 로컬 로그
+/logs/
+
 # 규정 원고와 시연 자료 (공개 저장소에 올리지 않습니다)
 /data/

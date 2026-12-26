@@ -7,6 +7,7 @@ from unittest.mock import Mock
 import httpx
 import pytest
 
+from app.ai.ocr import client as client_module
 from app.ai.ocr.client import ClovaOcrClient
 from app.ai.ocr.exceptions import (
     OcrConfigError,
@@ -117,6 +118,42 @@ def test_upstream_failure_returns_safe_error(
 
     assert "private-detail" not in caught.value.message
     clova_http.assert_called_once()
+
+
+def test_missing_config_logs_error(
+    monkeypatch: pytest.MonkeyPatch, clova_http: Mock
+) -> None:
+    logger = Mock()
+    monkeypatch.setattr(client_module, "logger", logger)
+    client = ClovaOcrClient(api_url="", secret_key="")
+
+    with pytest.raises(OcrConfigError):
+        asyncio.run(client.recognize_images([]))
+
+    logger.error.assert_called_once_with(
+        "clova_ocr_failed", error_code="ocr_config_error", reason="config_missing"
+    )
+
+
+def test_invalid_file_logs_failure_without_http(
+    monkeypatch: pytest.MonkeyPatch, clova_http: Mock
+) -> None:
+    logger = Mock()
+    monkeypatch.setattr(client_module, "logger", logger)
+    client = ClovaOcrClient(api_url="https://clova.example.test", secret_key="key")
+    image = OcrImageInput(filename="customer-name.gif", content=b"GIF89a")
+
+    [outcome] = asyncio.run(client.recognize_images([image]))
+
+    assert isinstance(outcome, OcrError)
+    assert outcome.code == "invalid_file"
+    clova_http.assert_not_called()
+    logger.warning.assert_called_once_with(
+        "clova_ocr_failed",
+        error_code="invalid_file",
+        reason="invalid_input",
+        file_size_bytes=6,
+    )
 
 
 def test_empty_batch_skips_http(clova_http: Mock) -> None:
