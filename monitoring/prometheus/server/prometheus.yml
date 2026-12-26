@@ -23,3 +23,8 @@ scrape_configs:
       # 그래프에 사설 IP 대신 EC2 인스턴스 ID를 표시합니다.
       - source_labels: [__meta_ec2_instance_id]
         target_label: instance
+
+  # 대상 파일이 없으면 PostgreSQL 관측은 비활성 상태입니다.
+  - job_name: korus-postgres
+    file_sd_configs:
+      - files: ["/etc/prometheus-targets/postgres-targets.yml"]

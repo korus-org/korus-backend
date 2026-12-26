@@ -1,0 +1,15 @@
+# DB 주소와 자격 증명은 실행 위치에서 주입하며 같은 exporter를 어느 배포 방식에서도 사용합니다.
+services:
+  postgres-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.21.1
+    command:
+      - --datasource.uri=${POSTGRES_EXPORTER_URI:?PostgreSQL 주소와 DB 이름을 지정하세요}
+      - --collection-timeout=8s
+    environment:
+      DATA_SOURCE_USER: ${POSTGRES_EXPORTER_USER:?PostgreSQL 모니터링 계정을 지정하세요}
+      DATA_SOURCE_PASS: ${POSTGRES_EXPORTER_PASSWORD:?PostgreSQL 모니터링 암호를 지정하세요}
+    ports:
+      # 원격 Prometheus가 수집할 때만 호스트 사설 IP로 변경합니다.
+      - "${POSTGRES_EXPORTER_BIND_ADDRESS:-127.0.0.1}:9187:9187"
+    mem_limit: 64m
+    restart: unless-stopped

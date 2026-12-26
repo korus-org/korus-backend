@@ -8,6 +8,7 @@ services:
     image: prom/prometheus:v3.17.0
     volumes:
       - ./prometheus/local:/etc/prometheus:ro
+      - ./prometheus:/etc/prometheus-targets:ro
       - prometheus-data:/prometheus
     # 9090은 이 컴퓨터 안에서만 열립니다. 인증이 없으므로 외부에 공개하지 않습니다.
     ports:
