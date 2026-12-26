@@ -16,3 +16,14 @@ dev = [
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+
+[tool.ruff.lint]
+extend-select = ["TID251"]
+
+# app의 공용 폴더(ai, db, core)가 기능 폴더를 import하면 서로 불러오다가 앱이 켜지지 않을 수 있어 막습니다.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"app.features".msg = "공용 폴더(ai, db, core)에서는 app.features를 import하지 않습니다."
+
+# 위 검사는 공용 폴더에만 적용합니다.
+[tool.ruff.lint.per-file-ignores]
+"!app/{ai,db,core}/**" = ["TID251"]

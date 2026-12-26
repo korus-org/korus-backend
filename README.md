@@ -170,14 +170,54 @@ docker compose -f monitoring/compose.yaml down
 
 ## 폴더 구조
 
+기능마다 폴더가 하나씩 있습니다. 맡은 기능의 폴더에서 작업하면 됩니다. 괄호 안은 개발 지도의 기능 번호입니다.
+
 ```text
-app/main.py      FastAPI 앱
-app/api/v1/      /api/v1로 시작하는 API. 새 API는 router.py에 등록합니다
-monitoring/      Prometheus·Grafana 설정과 대시보드
-tests/           테스트
-pyproject.toml   프로젝트 설정과 라이브러리 목록
-uv.lock          설치할 라이브러리의 정확한 버전 (직접 수정하지 않습니다)
+app/
+  main.py              FastAPI 앱
+  api/v1/router.py     기능별 라우터를 모아 /api/v1 주소를 붙입니다
+  features/            기능 (폴더마다 router.py, schemas.py, service.py)
+    admin/             관리자 콘솔: 계정, 문서 열람 범위, 로그
+    approvals/         승인과 반려 (13)
+    auth/              로그인, 직위별 권한 (2)
+    chat/              질문과 답변, 도구 고르기, DB 조회 검사 (4, 6, 9)
+    documents/         문서 자동 작성
+    files/             파일 올리기 (18)
+    records/           접수·장비·시험·온습도 기록 (3, 19)
+    regulations/       규정 넣기, 원문 보기 (1)
+    reports/           숫자 비교, 사람 확인, 불확도 계산, 보고서 초안 (10, 11, 12)
+    revisions/         고칠 곳 찾기, 개정안 초안, 변경 이력 (14, 15)
+    scores/            채점 결과 보기 (17)
+    tasks/             기한, 내 업무 (16)
+  ai/                  여러 기능이 함께 쓰는 AI 부품
+    llm/               LLM 호출, 의뢰자 정보 가리기, 공격 문장 검사 (8)
+    ocr/               네이버 클라우드 CLOVA OCR로 사진·손글씨 읽기 (10)
+    rag/               규정 절 분할, pgvector 저장, 검색 (1, 7)
+    writer/            양식에 맞춰 문서 쓰기, 한글 파일 저장 (12, 14)
+  db/                  DB 연결, 표 정의
+  core/                설정, 기준 날짜, 파일 저장소
+monitoring/            Prometheus·Grafana 설정과 대시보드
+tests/                 테스트
+pyproject.toml         프로젝트 설정과 라이브러리 목록
+uv.lock                설치할 라이브러리의 정확한 버전 (직접 수정하지 않습니다)
 ```
+
+### 새 API 만들기
+
+기능 폴더의 파일 세 개를 이 순서로 채웁니다.
+
+1. `schemas.py`에 요청과 응답의 데이터 모양을 적습니다.
+2. `service.py`에 실제 일을 하는 함수를 만듭니다. DB 조회도 여기서 합니다.
+3. `router.py`에서 주소를 정하고 `service.py`의 함수를 부릅니다. 권한도 여기서 확인합니다.
+
+서버를 켜고 <http://127.0.0.1:8000/docs>에서 호출해 봅니다. `service.py`가 길어지면 `uncertainty.py`처럼 하는 일에 맞는 이름으로 파일을 나눕니다.
+
+### 지킬 규칙
+
+- `ai/`, `db/`, `core/`에서는 `features/`를 import하지 않습니다. 서로 불러오다가 앱이 켜지지 않을 수 있습니다. 어기면 `ruff check`에서 `TID251` 오류가 납니다.
+- 표 정의는 `db/`에만 둡니다. 여러 기능이 같은 표를 쓰기 때문입니다.
+- 외부 AI에 보내는 요청은 `ai/llm/`과 `ai/ocr/`에서만 보냅니다. 의뢰자 정보를 가리지 않고 보내는 일을 막기 위해서입니다.
+- 규정 원고와 시연 자료는 루트의 `data/` 폴더에 둡니다. 저장소가 공개되어 있어 Git에 올라가지 않도록 해 두었습니다.
 
 ## 문제가 생겼을 때
 
