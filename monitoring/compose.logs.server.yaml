@@ -1,0 +1,12 @@
+# 모니터링 EC2에서 앱 서버의 로그를 받을 때 씁니다. 아래 순서대로 덮어씁니다.
+#   docker compose -f compose.yaml -f compose.server.yaml -f compose.logs.yaml -f compose.logs.server.yaml \
+#     up -d --remove-orphans --force-recreate
+services:
+  loki:
+    # 앱 서버의 Alloy가 로그를 보낼 수 있게 엽니다. Loki에는 로그인이 없으므로 보안 그룹이 앱 서버만 허용해야 합니다.
+    ports:
+      - "3100:3100"
+    restart: unless-stopped
+
+  # 로그는 앱 서버의 Alloy가 보냅니다(루트의 compose.server.yaml).
+  alloy: !reset null

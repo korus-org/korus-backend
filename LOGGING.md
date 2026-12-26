@@ -114,4 +114,11 @@ jq -rR 'fromjson? | .event' /tmp/korus.log | sort | uniq -c
 jq -R 'fromjson? | select(.request_id == "<X-Request-ID 값>")' /tmp/korus.log
 ```
 
-배포 서버의 앱 컨테이너는 `LOG_FORMAT=json`으로 stdout에 남긴다. 지금은 `docker logs`로 보고, 로그 수집 도구는 공용 서버를 배포한 뒤 정한다.
+## 배포 서버에서 로그 보기
+
+앱 컨테이너는 `LOG_FORMAT=json`으로 stdout에 남기고, 같은 서버의 Alloy가 모니터링 서버의 Loki로 보낸다. Grafana의 **KORUS 로그** 대시보드에서 `request_id`로 검색한다. 서버가 여러 대면 **Explore**에서 `{job="korus-app", instance="<EC2 인스턴스 ID>"}`로 한 서버의 로그만 본다.
+
+아래 로그는 Loki에 없다. 앱 서버에서 `docker logs korus-app-app-1`로 본다.
+
+- `/health` 요청 로그. ALB와 Docker가 계속 불러서 Alloy가 뺀다.
+- JSON이 아닌 출력. 설정이 잘못돼 앱이 켜지다 멈췄을 때의 오류가 여기에 해당한다. 민감정보를 가리기 전의 글이라 보내지 않는다.

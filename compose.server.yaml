@@ -1,0 +1,61 @@
+# 앱 EC2에서만 쓰는 구성입니다. FastAPI와, 그 로그를 모니터링 서버로 보내는 Alloy를 실행합니다.
+#   docker compose -f compose.server.yaml up -d --remove-orphans
+# 이미지는 서버에서 빌드하지 않고 ECR에서 받습니다. DB는 이 서버에 두지 않습니다.
+name: korus-app
+
+services:
+  app:
+    image: ${BACKEND_IMAGE:?ECR 이미지 주소가 필요합니다. 예 <ECR 주소>@sha256:...}
+    # 서버에 넘길 설정을 추가하면 여기에도 적습니다. 적지 않은 환경 변수는 컨테이너에 전달되지 않습니다.
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: json
+      # ALB가 알려 주는 접속 정보(HTTPS 여부)를 믿을 주소입니다. VPC 대역과 같아야 합니다.
+      # 없으면 리다이렉트가 http:// 주소로 나가는데, ALB는 443만 받으므로 접속이 실패합니다.
+      FORWARDED_ALLOW_IPS: 10.42.0.0/16
+      # ALB가 연결을 유지하는 시간(120초)보다 길어야 합니다. 짧으면 가끔 502 오류가 납니다.
+      UVICORN_TIMEOUT_KEEP_ALIVE: "130"
+      CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:?화면 주소가 필요합니다. 예 https://app.example.com}
+      # 비워 두면 DB를 쓰지 않는 환경으로 실행합니다.
+      DATABASE_URL: ${DATABASE_URL:-}
+      CLOVA_OCR_API_URL: ${CLOVA_OCR_API_URL:-}
+      CLOVA_OCR_SECRET_KEY: ${CLOVA_OCR_SECRET_KEY:-}
+    # ALB와 Prometheus가 접속할 수 있게 서버 주소로 엽니다. 접근은 보안 그룹이 제한합니다.
+    ports:
+      - "8000:8000"
+    mem_limit: 512m
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+        # Alloy가 이 이름으로 FastAPI의 로그만 고릅니다.
+        tag: korus-app
+
+  alloy:
+    image: grafana/alloy:v1.23.0
+    command:
+      - run
+      - --disable-reporting
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    environment:
+      LOKI_URL: ${LOKI_URL:?모니터링 서버의 Loki 주소가 필요합니다. 예 http://10.42.10.10:3100}
+      EC2_INSTANCE_ID: ${EC2_INSTANCE_ID:?EC2 인스턴스 ID가 필요합니다}
+    volumes:
+      - ./monitoring/alloy/server/config.alloy:/etc/alloy/config.alloy:ro
+      # Docker 소켓을 주면 Alloy가 서버 전체를 조작할 수 있으므로, 로그 폴더만 읽기 전용으로 넣습니다.
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      # 어디까지 보냈는지 기억해, 다시 켜도 같은 로그를 두 번 보내지 않습니다.
+      - alloy-data:/var/lib/alloy/data
+    mem_limit: 192m
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  alloy-data:

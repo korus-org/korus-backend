@@ -111,6 +111,32 @@ uv run fastapi dev
   docker compose -f compose.yaml -f compose.prod.yaml up -d --build
   ```
 
+### AWS 서버에서 실행하기
+
+AWS에서는 앱 서버와 모니터링 서버가 나뉘어 있고, 서버마다 쓰는 Compose 파일이 다릅니다. 평소에는 배포 스크립트(`korus-infra`의 `scripts/ssm-deploy.sh`)가 실행하므로 직접 입력할 일은 없습니다.
+
+| 서버 | 실행하는 것 | 명령 |
+| --- | --- | --- |
+| 앱 | FastAPI, Alloy | `docker compose -f compose.server.yaml up -d --remove-orphans` |
+| 모니터링 | Prometheus, Grafana, Loki | `monitoring/`에서 `docker compose -f compose.yaml -f compose.server.yaml -f compose.logs.yaml -f compose.logs.server.yaml up -d --remove-orphans --force-recreate` |
+
+앱 서버의 Alloy가 FastAPI 로그를 모니터링 서버의 Loki로 보냅니다. 앱 서버가 교체돼도 이미 보낸 로그는 7일 동안 남습니다. 모니터링 서버가 멈추면 다시 켜진 뒤 이어서 보냅니다. 다만 그동안 로그가 10MB 넘게 쌓이면 일부가 빠질 수 있습니다.
+
+서버에 필요한 환경 변수입니다. 필수 값이 없으면 실행되지 않습니다.
+
+| 서버 | 이름 | 값 |
+| --- | --- | --- |
+| 앱 | `BACKEND_IMAGE` (필수) | ECR 이미지 주소. `<ECR 주소>@sha256:...`처럼 다이제스트로 적습니다. |
+| 앱 | `CORS_ALLOW_ORIGINS` (필수) | 화면 주소. 예: `https://app.example.com` |
+| 앱 | `LOKI_URL` (필수) | 모니터링 서버의 사설 주소. 예: `http://10.42.10.10:3100` |
+| 앱 | `EC2_INSTANCE_ID` (필수) | 어느 서버의 로그인지 구분하는 값 |
+| 앱 | `DATABASE_URL` | 비워 두면 DB를 쓰지 않습니다. 이때 `/health/db`는 `{"status":"disabled"}`와 200을 돌려주고, DB 장애는 503을 돌려줍니다. |
+| 앱 | `CLOVA_OCR_API_URL`, `CLOVA_OCR_SECRET_KEY` | OCR을 쓸 때 넣습니다. |
+| 모니터링 | `GRAFANA_ADMIN_PASSWORD`, `DISCORD_WEBHOOK_URL` (필수) | Grafana 관리자 암호와 알림을 보낼 웹훅 주소 |
+| 모니터링 | `GRAFANA_ROOT_URL` | 알림 메시지의 링크에 쓰는 주소. 예: `https://monitor.example.com/` |
+
+앱에 새 환경 변수를 추가하면 `compose.server.yaml`의 `environment`에도 적습니다. 적지 않으면 서버의 앱에 전달되지 않습니다.
+
 ## 프론트엔드(React) 연결
 
 화면과 API는 주소가 달라서, 서버가 허용한 주소의 화면만 API 응답을 읽을 수 있습니다(CORS). 허용할 주소는 환경변수 `CORS_ALLOW_ORIGINS`로 정합니다.
