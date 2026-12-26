@@ -196,6 +196,35 @@ docker compose --env-file monitoring/.env \
 - Grafana의 **KORUS PostgreSQL**에서 접속 상태, 연결 사용률, 트랜잭션, 데드락, DB별 크기를 확인합니다.
 - DB 크기는 PostgreSQL 데이터가 차지하는 공간입니다. RDS의 남은 저장 공간과 인스턴스 I/O는 필요한 경우 [CloudWatch RDS 지표](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-metrics.html)를 추가해 관측합니다.
 
+### 로그 대시보드 켜기
+
+로그를 검색하고 그래프로 보고 싶을 때만 켭니다. Alloy가 `logs/` 폴더의 로그를 읽어 Loki에 저장하고, Grafana에서 봅니다. 위의 기본 실행에는 Loki와 Alloy가 포함되지 않습니다. Windows는 Git Bash에서 실행합니다.
+
+1. 개발 서버를 끄고, `korus-backend` 폴더에서 로그를 파일에도 남기며 다시 켭니다.
+
+   ```bash
+   mkdir -p logs
+   PYTHONUTF8=1 LOG_FORMAT=json uv run fastapi dev --reload-dir app 2>&1 | tee -a logs/app.log
+   ```
+
+   `--reload-dir app`을 빼지 않습니다. 개발 서버가 `logs/`까지 감시하면 로그를 쓸 때마다 변경 감지 로그가 다시 남아 파일이 끝없이 커질 수 있습니다.
+
+2. 다른 터미널에서 로그 구성을 더해 실행합니다.
+
+   ```bash
+   docker compose -f monitoring/compose.yaml -f monitoring/compose.logs.yaml up -d
+   ```
+
+3. <http://127.0.0.1:3000/d/korus-logs>를 엽니다. 경고·오류 건수, OCR 실패 원인, 느린 요청을 보고, 위쪽 검색어에 `request_id`를 넣어 한 요청의 로그만 모읍니다.
+
+로그 화면을 끌 때는 아래처럼 기본 구성만 다시 실행합니다. 저장한 로그는 Docker 볼륨에 남고, Loki는 7일이 지난 로그를 지웁니다. `logs/app.log`는 자동으로 지워지지 않으니 필요 없으면 삭제합니다.
+
+```bash
+docker compose -f monitoring/compose.yaml up -d --remove-orphans
+```
+
+PostgreSQL이나 알림 구성 파일을 함께 쓰고 있었다면 위 명령들에도 같이 적습니다.
+
 ### 대시보드 고치기
 
 화면에서 고친 내용은 파일로 저장해야 남습니다.
@@ -263,7 +292,7 @@ app/
     writer/            양식에 맞춰 문서 쓰기, 한글 파일 저장 (12, 14)
   db/                  DB 연결, 표 정의
   core/                설정(config.py, settings/), 기준 날짜, 파일 저장소
-monitoring/            Prometheus·Grafana 설정과 대시보드
+monitoring/            Prometheus·Grafana·Loki 설정과 대시보드
 tests/                 테스트 (unit/: app/ 구조 미러링 단위 테스트, integration/: 통합·DB 연동 테스트)
 pyproject.toml         프로젝트 설정과 라이브러리 목록
 uv.lock                설치할 라이브러리의 정확한 버전 (직접 수정하지 않습니다)

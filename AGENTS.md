@@ -39,7 +39,7 @@ app/
     writer/            양식에 맞춰 문서 쓰기, 한글 파일 저장 (12, 14)
   db/                  DB 연결, 표 정의
   core/                설정(`config.py`, `settings/`), 기준 날짜, 파일 저장소
-monitoring/            Prometheus·Grafana 설정과 대시보드
+monitoring/            Prometheus·Grafana·Loki 설정과 대시보드
 tests/                 테스트 (`unit/`: `app/` 구조 미러링 단위, `integration/`: 통합·DB)
 ```
 

@@ -1,0 +1,39 @@
+// 저장소의 logs/ 폴더에 있는 앱 로그를 읽어 Loki로 보냅니다.
+local.file_match "app" {
+  path_targets = [{"__path__" = "/logs/*.log", "job" = "korus-app"}]
+}
+
+loki.source.file "app" {
+  targets    = local.file_match.app.targets
+  forward_to = [loki.process.app.receiver]
+}
+
+loki.process "app" {
+  forward_to = [loki.write.local.receiver]
+
+  // 앱의 JSON 로그만 보냅니다. 개발 서버의 안내 문구처럼 JSON이 아닌 줄은 버립니다.
+  stage.match {
+    selector = "{job=\"korus-app\"} !~ \"^[{]\""
+    action   = "drop"
+  }
+
+  stage.json {
+    expressions = { level = "level", timestamp = "timestamp" }
+  }
+
+  // request_id처럼 값이 계속 바뀌는 것은 라벨로 만들지 않습니다. Loki가 느려집니다.
+  stage.labels {
+    values = { level = "" }
+  }
+
+  stage.timestamp {
+    source = "timestamp"
+    format = "RFC3339Nano"
+  }
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
