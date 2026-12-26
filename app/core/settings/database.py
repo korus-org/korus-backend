@@ -7,7 +7,7 @@ class DatabaseSettings(BaseSettings):
 
     database_url: SecretStr = Field(
         default=SecretStr("postgresql+psycopg://korus:korus@127.0.0.1:5432/korus"),
-        description="PostgreSQL 접속 URL (SQLAlchemy + psycopg 형식)",
+        description="PostgreSQL 접속 URL (SQLAlchemy + psycopg 형식). 비워 두면 DB를 쓰지 않습니다.",
     )
     db_pool_size: int = Field(
         default=5,
@@ -28,3 +28,7 @@ class DatabaseSettings(BaseSettings):
         default=False,
         description="실행 SQL 로그 출력 여부 (로컬 디버깅용)",
     )
+
+    @property
+    def is_database_enabled(self) -> bool:
+        return self.database_url.get_secret_value() != ""

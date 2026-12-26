@@ -129,6 +129,9 @@ def health() -> dict[str, str]:
 
 @app.get("/health/db", summary="PostgreSQL 연결 확인")
 def health_db(db: DbSession) -> DbHealthResponse:
+    # DB를 일부러 끈 환경을 장애(503)와 구분합니다.
+    if db.bind is None:
+        return DbHealthResponse(status="disabled", is_pgvector_enabled=False)
     try:
         is_pgvector_enabled = check_db_connection(db)
     except SQLAlchemyError as exc:
