@@ -9,3 +9,6 @@ __pycache__/
 .env
 .env.*
 !.env.example
+
+# 규정 원고와 시연 자료 (공개 저장소에 올리지 않습니다)
+/data/
