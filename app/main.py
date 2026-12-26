@@ -1,3 +1,4 @@
+import re
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -21,6 +22,9 @@ configure_logging(log_level=_settings.log_level, log_format=_settings.log_format
 
 logger = structlog.get_logger(__name__)
 
+# 요청 번호는 모든 로그와 응답 헤더에 그대로 나가므로 짧고 단순한 글자만 받습니다.
+REQUEST_ID_PATTERN = re.compile(r"[A-Za-z0-9._-]{1,64}")
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -40,13 +44,21 @@ class DbHealthResponse(BaseModel):
     is_pgvector_enabled: bool
 
 
+def get_request_id(request: Request) -> str:
+    """보낸 쪽이 정한 요청 번호를 쓰고, 없거나 형식에 맞지 않으면 새로 만듭니다."""
+    request_id = request.headers.get("X-Request-ID", "")
+    if REQUEST_ID_PATTERN.fullmatch(request_id):
+        return request_id
+    return uuid.uuid4().hex
+
+
 @app.middleware("http")
 async def request_logging_middleware(
     request: Request,
     call_next: Callable[[Request], Awaitable[Response]],
 ) -> Response:
     """요청마다 X-Request-ID를 바인딩하고 처리 시간과 상태 코드를 구조화 로그로 남깁니다."""
-    request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex
+    request_id = get_request_id(request)
     structlog.contextvars.clear_contextvars()
     structlog.contextvars.bind_contextvars(request_id=request_id)
 
@@ -67,6 +79,14 @@ async def request_logging_middleware(
             status_code=500,
             content={"detail": "서버에서 오류가 발생했습니다."},
             headers={"X-Request-ID": request_id},
+        )
+
+    if response.status_code == 413:
+        # `max_body_size`를 넘으면 FastAPI가 영어 문장으로 413을 보냅니다. 팀 규칙대로 400과 한국어로 바꿉니다.
+        logger.warning("http_request_blocked", error_code="request_too_large")
+        response = JSONResponse(
+            status_code=400,
+            content={"detail": "요청이 너무 큽니다. 파일 크기나 개수를 줄여 주세요."},
         )
 
     duration_ms = round((time.perf_counter() - started_at) * 1000, 2)

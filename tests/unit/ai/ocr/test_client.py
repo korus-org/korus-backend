@@ -2,6 +2,7 @@ import asyncio
 import json
 from email import policy
 from email.parser import BytesParser
+from io import BytesIO
 from unittest.mock import Mock
 
 import httpx
@@ -30,7 +31,7 @@ def test_clova_client_sends_v2_multipart_and_parses_result(clova_http: Mock) -> 
         api_url="https://clova-ocr.example.test/general",
         secret_key="secret-123",
     )
-    image = OcrImageInput(filename="original-name.jpg", content=PNG_BYTES)
+    image = OcrImageInput(filename="original-name.jpg", file=BytesIO(PNG_BYTES))
     result = asyncio.run(client.recognize_image(image, lang="en"))
 
     clova_http.assert_called_once()
@@ -77,7 +78,7 @@ def test_missing_config_stops_before_http(
     with pytest.raises(OcrConfigError):
         asyncio.run(
             client.recognize_image(
-                OcrImageInput(filename="sem.jpg", content=JPEG_BYTES)
+                OcrImageInput(filename="sem.jpg", file=BytesIO(JPEG_BYTES))
             )
         )
 
@@ -111,7 +112,7 @@ def test_upstream_failure_returns_safe_error(
 ) -> None:
     clova_http.side_effect = [outcome]
     client = ClovaOcrClient(api_url="https://clova.example.test", secret_key="key")
-    image = OcrImageInput(filename="sem.jpg", content=JPEG_BYTES)
+    image = OcrImageInput(filename="sem.jpg", file=BytesIO(JPEG_BYTES))
 
     with pytest.raises(error) as caught:
         asyncio.run(client.recognize_image(image))
@@ -141,7 +142,7 @@ def test_invalid_file_logs_failure_without_http(
     logger = Mock()
     monkeypatch.setattr(client_module, "logger", logger)
     client = ClovaOcrClient(api_url="https://clova.example.test", secret_key="key")
-    image = OcrImageInput(filename="customer-name.gif", content=b"GIF89a")
+    image = OcrImageInput(filename="customer-name.gif", file=BytesIO(b"GIF89a"))
 
     [outcome] = asyncio.run(client.recognize_images([image]))
 
@@ -164,9 +165,9 @@ def test_empty_batch_skips_http(clova_http: Mock) -> None:
 
 def test_batch_limits_concurrency_and_preserves_input_order() -> None:
     images = [
-        OcrImageInput(filename="first.jpg", content=JPEG_BYTES),
-        OcrImageInput(filename="second.png", content=PNG_BYTES),
-        OcrImageInput(filename="third.tiff", content=TIFF_LE_BYTES),
+        OcrImageInput(filename="first.jpg", file=BytesIO(JPEG_BYTES)),
+        OcrImageInput(filename="second.png", file=BytesIO(PNG_BYTES)),
+        OcrImageInput(filename="third.tiff", file=BytesIO(TIFF_LE_BYTES)),
     ]
 
     async def run_batch() -> None:

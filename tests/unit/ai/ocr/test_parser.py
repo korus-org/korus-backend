@@ -1,3 +1,5 @@
+from io import BytesIO
+
 import pytest
 
 from app.ai.ocr.exceptions import (
@@ -20,18 +22,16 @@ from app.ai.ocr.parser import detect_image_format, parse_clova_response
 def test_image_at_size_limit_is_accepted(
     content: bytes, image_format: str, media_type: str
 ) -> None:
-    assert detect_image_format(content, max_file_size_bytes=len(content)) == (
-        image_format,
-        media_type,
-    )
+    detected = detect_image_format(BytesIO(content), max_file_size_bytes=len(content))
+    assert detected == (image_format, media_type)
     with pytest.raises(OcrFileTooLargeError):
-        detect_image_format(content + b"x", max_file_size_bytes=len(content))
+        detect_image_format(BytesIO(content + b"x"), max_file_size_bytes=len(content))
 
 
 @pytest.mark.parametrize("content", [b"", b"not-an-image", b"\x89PNG", b"\xff\xd8"])
 def test_invalid_or_incomplete_signature_is_rejected(content: bytes) -> None:
     with pytest.raises(OcrInvalidFileError):
-        detect_image_format(content, max_file_size_bytes=1024)
+        detect_image_format(BytesIO(content), max_file_size_bytes=1024)
 
 
 def test_parser_keeps_field_indices_and_last_line_without_line_break() -> None:

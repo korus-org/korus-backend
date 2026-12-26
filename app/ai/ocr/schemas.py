@@ -1,4 +1,5 @@
-from typing import Annotated
+from dataclasses import dataclass
+from typing import Annotated, BinaryIO
 
 from pydantic import BaseModel, BeforeValidator, Field, FiniteFloat
 
@@ -28,11 +29,12 @@ class OcrField(BaseModel):
     bounding_poly: list[OcrPoint] = Field(default_factory=list)
 
 
-class OcrImageInput(BaseModel):
-    """웹 프레임워크에 종속되지 않도록 순수 바이트로 받는 OCR 입력입니다."""
+@dataclass(frozen=True)
+class OcrImageInput:
+    """OCR 입력입니다. 큰 사진을 메모리에 올리지 않도록 내용 대신 열린 파일을 받습니다."""
 
     filename: str
-    content: bytes
+    file: BinaryIO
 
 
 class OcrResult(BaseModel):
