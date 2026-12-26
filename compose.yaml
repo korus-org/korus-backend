@@ -1,0 +1,29 @@
+# 로컬 개발용 Compose입니다. 앱은 로컬(uv run fastapi dev)에서 실행하고 DB만 컨테이너로 띄웁니다.
+#   docker compose up -d
+# 배포용 컨테이너(app + db)는 compose.prod.yaml을 함께 덮어씁니다.
+#   docker compose -f compose.yaml -f compose.prod.yaml up -d --build
+name: korus-backend
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-korus}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-korus}
+      POSTGRES_DB: ${POSTGRES_DB:-korus}
+      TZ: Asia/Seoul
+    # 로컬 개발 PC 내부에서만 접속하도록 127.0.0.1로 제한합니다.
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/01-pgvector.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    mem_limit: 512m
+
+volumes:
+  postgres-data:
