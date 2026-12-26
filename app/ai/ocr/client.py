@@ -110,7 +110,11 @@ class ClovaOcrClient:
 
         # CLOVA OCR multipart 요청에는 파일 바이트와 함께 message JSON을 전달합니다.
         clova_request_id = str(uuid.uuid4())
-        file_size_bytes = len(image.content)
+        request_logger = logger.bind(
+            clova_request_id=clova_request_id,
+            image_format=image_format,
+            file_size_bytes=len(image.content),
+        )
         started_at = time.perf_counter()
         message = {
             "version": "V2",
@@ -136,11 +140,8 @@ class ClovaOcrClient:
             )
         except httpx.TimeoutException as exc:
             duration_ms = round((time.perf_counter() - started_at) * 1000, 2)
-            logger.warning(
+            request_logger.warning(
                 "clova_ocr_failed",
-                clova_request_id=clova_request_id,
-                image_format=image_format,
-                file_size_bytes=file_size_bytes,
                 duration_ms=duration_ms,
                 error_code=OcrTimeoutError.code,
             )
@@ -149,11 +150,8 @@ class ClovaOcrClient:
             ) from exc
         except httpx.HTTPError as exc:
             duration_ms = round((time.perf_counter() - started_at) * 1000, 2)
-            logger.warning(
+            request_logger.warning(
                 "clova_ocr_failed",
-                clova_request_id=clova_request_id,
-                image_format=image_format,
-                file_size_bytes=file_size_bytes,
                 duration_ms=duration_ms,
                 error_code=OcrUpstreamError.code,
                 reason="network_error",
@@ -162,11 +160,8 @@ class ClovaOcrClient:
 
         duration_ms = round((time.perf_counter() - started_at) * 1000, 2)
         if response.status_code != httpx.codes.OK:
-            logger.warning(
+            request_logger.warning(
                 "clova_ocr_failed",
-                clova_request_id=clova_request_id,
-                image_format=image_format,
-                file_size_bytes=file_size_bytes,
                 duration_ms=duration_ms,
                 status_code=response.status_code,
                 error_code=OcrUpstreamError.code,
@@ -179,27 +174,30 @@ class ClovaOcrClient:
         try:
             payload = response.json()
         except ValueError as exc:
-            logger.warning(
+            request_logger.warning(
                 "clova_ocr_failed",
-                clova_request_id=clova_request_id,
-                image_format=image_format,
-                file_size_bytes=file_size_bytes,
                 duration_ms=duration_ms,
                 error_code=OcrUpstreamError.code,
                 reason="invalid_json",
             )
             raise OcrUpstreamError("CLOVA OCR 응답을 해석하지 못했습니다.") from exc
 
-        if not isinstance(payload, dict):
-            raise OcrUpstreamError("CLOVA OCR 응답 형식이 올바르지 않습니다.")
+        try:
+            if not isinstance(payload, dict):
+                raise OcrUpstreamError("CLOVA OCR 응답 형식이 올바르지 않습니다.")
+            result = parse_clova_response(image.filename, payload)
+        except OcrUpstreamError:
+            request_logger.warning(
+                "clova_ocr_failed",
+                duration_ms=duration_ms,
+                error_code=OcrUpstreamError.code,
+                reason="invalid_response",
+            )
+            raise
 
-        result = parse_clova_response(image.filename, payload)
         # 의뢰자 정보와 OCR 원문 텍스트는 보안 규칙상 로그에 남기지 않고 운영 지표만 기록합니다.
-        logger.info(
+        request_logger.info(
             "clova_ocr_succeeded",
-            clova_request_id=clova_request_id,
-            image_format=image_format,
-            file_size_bytes=file_size_bytes,
             duration_ms=duration_ms,
             field_count=len(result.fields),
             average_confidence=result.average_confidence,
