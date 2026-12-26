@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from app.ai.ocr import ClovaOcrClient
+from app.ai.ocr.client import ClovaOcrClient
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.features.reports.router import get_ocr_client

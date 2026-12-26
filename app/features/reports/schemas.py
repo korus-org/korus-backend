@@ -1,8 +1,15 @@
 """보고서 기능의 요청과 응답 데이터 모양을 Pydantic 모델로 적습니다."""
 
-from typing import Literal
+from enum import StrEnum
 
 from pydantic import BaseModel, Field
+
+
+class OcrItemStatus(StrEnum):
+    """이미지 한 장의 OCR 처리 결과 상태입니다."""
+
+    SUCCESS = "success"
+    FAILED = "failed"
 
 
 class ReportOcrPoint(BaseModel):
@@ -18,7 +25,7 @@ class ReportOcrField(BaseModel):
     index: int
     text: str
     confidence: float
-    needs_review: bool
+    needs_confirmation: bool
     line_break: bool = False
     bounding_poly: list[ReportOcrPoint] = Field(default_factory=list)
 
@@ -29,7 +36,7 @@ class NumericCandidate(BaseModel):
     field_index: int
     text: str
     confidence: float
-    needs_review: bool
+    needs_confirmation: bool
     bounding_poly: list[ReportOcrPoint] = Field(default_factory=list)
 
 
@@ -37,12 +44,12 @@ class ReportOcrItemResponse(BaseModel):
     """다중 이미지 OCR 응답에서 이미지 1장의 처리 결과입니다."""
 
     filename: str
-    status: Literal["success", "failed"]
+    status: OcrItemStatus
     full_text: str | None = None
     average_confidence: float | None = None
     image_width: int | None = None
     image_height: int | None = None
-    needs_review: bool = False
+    needs_confirmation: bool = False
     low_confidence_count: int = 0
     fields: list[ReportOcrField] = Field(default_factory=list)
     numeric_candidates: list[NumericCandidate] = Field(default_factory=list)

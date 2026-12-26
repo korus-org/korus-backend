@@ -7,16 +7,16 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from app.ai.ocr import (
-    ClovaOcrClient,
+from app.ai.ocr.client import ClovaOcrClient
+from app.ai.ocr.exceptions import (
     OcrConfigError,
     OcrFileTooLargeError,
-    OcrImageInput,
     OcrInvalidFileError,
     OcrTimeoutError,
     OcrUpstreamError,
-    detect_image_format,
 )
+from app.ai.ocr.parser import detect_image_format
+from app.ai.ocr.schemas import OcrImageInput
 from app.core.config import Settings, get_settings
 from app.features.reports.router import get_ocr_client
 from app.main import app
@@ -177,6 +177,9 @@ def test_clova_client_sends_v2_multipart_and_parses_result() -> None:
         assert captured_headers["x-ocr-secret"] == "secret-123"
         assert b'"version": "V2"' in captured_body
         assert b'"format": "png"' in captured_body
+        # 올린 파일 이름은 외부 OCR 서버로 전송하지 않아야 합니다.
+        assert b"sem_01.png" not in captured_body
+        assert b'filename="image.png"' in captured_body
         assert result.filename == "sem_01.png"
         assert result.full_text == "JEOL 15.0kV 10um\nWD10.2mm"
         assert result.image_width == 1280
@@ -267,7 +270,7 @@ def test_reports_ocr_endpoint_single_image_extracts_numeric_candidates() -> None
     assert item["filename"] == "sem_sample.jpg"
     assert item["status"] == "success"
     assert item["full_text"] == "JEOL 15.0kV 10um\nWD10.2mm"
-    assert item["needs_review"] is True
+    assert item["needs_confirmation"] is True
     assert item["low_confidence_count"] == 1
     assert len(item["fields"]) == 4
 
@@ -275,7 +278,7 @@ def test_reports_ocr_endpoint_single_image_extracts_numeric_candidates() -> None
     candidates = item["numeric_candidates"]
     assert [c["text"] for c in candidates] == ["15.0kV", "10um", "WD10.2mm"]
     assert [c["field_index"] for c in candidates] == [1, 2, 3]
-    assert candidates[1]["needs_review"] is True
+    assert candidates[1]["needs_confirmation"] is True
 
 
 def test_reports_ocr_endpoint_multi_image_partial_failure() -> None:
@@ -283,7 +286,7 @@ def test_reports_ocr_endpoint_multi_image_partial_failure() -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         raw_body = request.read()
-        if b"timeout_sample.png" in raw_body:
+        if b'"format": "png"' in raw_body:
             raise httpx.ReadTimeout("timeout", request=request)
         return httpx.Response(200, json=SAMPLE_CLOVA_RESPONSE)
 
