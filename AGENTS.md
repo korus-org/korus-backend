@@ -171,7 +171,7 @@ tests/                 테스트
 - `service.py`는 찾는 것이 없으면 `None`을 돌려주고, 규칙에 어긋나면 `exceptions.py`의 예외를 낸다. `HTTPException`은 `router.py`에서만 낸다. AI 도구도 `service.py`를 부르기 때문이다.
 - 오류 코드는 잘못된 입력 400, 로그인 안 함 401, 권한 없음 403, 대상 없음 404, 지금 할 수 없는 상태 409, 외부 AI 오류 503을 쓴다. `detail`에는 한국어 문장을 적는다.
 - 조회는 `GET`, 만들기는 `POST`(201), 고치기는 `PATCH`, 지우기는 `DELETE`(204), 그 밖의 동작은 `POST`(200)로 만든다. JSON 키는 `snake_case`로 쓰고, 응답을 `data`로 감싸지 않으며, 목록은 배열로 보낸다.
-- 로그는 `print` 대신 `logger = structlog.get_logger(__name__)`으로 남긴다. `logger.info("clova_ocr_succeeded", duration_ms=duration_ms)`처럼 영어 이벤트 이름과 값을 나눠 적는다.
+- 로그는 `print` 대신 `logger = structlog.get_logger(__name__)`으로 남긴다. 새 기능이나 외부 호출·실패 경로를 만들 때는 `logger.info("clova_ocr_succeeded", duration_ms=duration_ms)`처럼 영어 이벤트 이름과 운영 지표(처리 시간, 건수, 오류 코드 등)를 나눠 적는다.
 - 파일을 열 때 `encoding="utf-8"`을 적는다. Windows에서 한글이 깨지는 것을 막는다.
 
 ```python
@@ -228,7 +228,7 @@ def calculate_uncertainty(
 
 ## 작업을 마치기 전에
 
-1. 바꾼 코드를 다시 읽고, 위치와 이름이 위 규칙에 맞는지 확인한다.
+1. 바꾼 코드를 다시 읽고, 위치·이름·규칙에 맞는지와 주요 처리·실패 경로에 `structlog` 구조화 로그가 빠지지 않았는지(비밀값·의뢰자 정보·원문 텍스트 제외) 확인한다.
 2. 코드를 바꿨으면 `uv run ruff check --fix .`, `uv run ruff format .`, `uv run pytest`를 실행한다. `tests/test_conventions.py`는 이 파일의 폴더 구조와 "쓰지 않는 이름" 표를 읽어 코드를 검사한다. CI도 같은 검사를 한다. 실패하면 코드를 고치고, 통과시키려고 규칙을 끄거나 기준을 바꾸지 않는다.
 3. 바꾼 내용과 사용자가 직접 확인하는 방법을 쉬운 말로 알린다. API라면 `uv run fastapi dev`로 서버를 켜고 <http://127.0.0.1:8000/docs>에서 무엇을 호출하면 되는지 적는다.
 
