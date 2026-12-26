@@ -22,6 +22,8 @@ dev = [
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+# 여러 기능 폴더에 같은 테스트 파일명(test_service.py 등)이 있어도 모듈 이름이 충돌하지 않게 합니다.
+addopts = ["--import-mode=importlib"]
 markers = [
     "db: 실제 PostgreSQL 컨테이너가 필요한 통합 테스트 (RUN_DB_TESTS=1로 실행)",
 ]

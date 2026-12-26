@@ -40,7 +40,7 @@ app/
   db/                  DB 연결, 표 정의
   core/                설정(`config.py`, `settings/`), 기준 날짜, 파일 저장소
 monitoring/            Prometheus·Grafana 설정과 대시보드
-tests/                 테스트 (`unit/`: 단위, `integration/`: 통합·DB)
+tests/                 테스트 (`unit/`: `app/` 구조 미러링 단위, `integration/`: 통합·DB)
 ```
 
 파일 이름은 이 표에서 고른다. 기능 폴더에는 `router.py`, `schemas.py`, `service.py`가 항상 있고, 나머지는 필요할 때 만든다.
@@ -102,7 +102,7 @@ tests/                 테스트 (`unit/`: 단위, `integration/`: 통합·DB)
 | 요청과 응답 | `<대상>Create`, `<대상>Update`, `<대상>Response`, 그 밖의 요청은 `<동작>Request` | `ReportCreate`, `AskRequest` |
 | DB 표 | 복수형, 표 클래스는 단수형 | `lab_tests`, `LabTest` |
 | API 주소 | 복수형 명사, 단어 사이는 `-`, 그 밖의 동작은 끝에 동사 | `/records/lab-tests`, `/reports/{report_id}/calculate` |
-| 테스트 | `tests/test_<대상>.py`, `test_<상황>_<결과>` | `test_tester_cannot_approve_report` |
+| 테스트 | `tests/unit/<app경로>/test_<파일>.py`, `tests/integration/test_<대상>.py`, `test_<상황>_<결과>` | `test_tester_cannot_approve_report` |
 
 - 끝말로 뜻을 나타낸다. 업무 번호는 `_no`, 다른 표의 번호는 `_id`, 날짜는 `_date`, 시각은 `_at`, 한 사람은 `_by`, 개수는 `_count`다.
 - 참과 거짓을 담는 변수와 돌려주는 함수는 `is_`, `has_`, `can_`, `needs_`로 시작한다.

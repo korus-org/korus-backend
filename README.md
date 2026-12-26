@@ -215,7 +215,7 @@ app/
   db/                  DB 연결, 표 정의
   core/                설정(config.py, settings/), 기준 날짜, 파일 저장소
 monitoring/            Prometheus·Grafana 설정과 대시보드
-tests/                 테스트 (unit/: 단위 테스트, integration/: 통합·DB 연동 테스트)
+tests/                 테스트 (unit/: app/ 구조 미러링 단위 테스트, integration/: 통합·DB 연동 테스트)
 pyproject.toml         프로젝트 설정과 라이브러리 목록
 uv.lock                설치할 라이브러리의 정확한 버전 (직접 수정하지 않습니다)
 ```
