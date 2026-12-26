@@ -1,0 +1,4 @@
+# postgres-targets.yml로 복사하고 exporter가 다른 호스트에 있으면 해당 사설 주소로 바꿉니다.
+- targets: ["postgres-exporter:9187"]
+  labels:
+    instance: korus-postgres

@@ -1,0 +1,10 @@
+# 같은 Docker 호스트에서 실행되는 DB에는 exporter만 DB 네트워크로 접속합니다.
+services:
+  postgres-exporter:
+    networks:
+      - default
+      - postgres
+networks:
+  postgres:
+    external: true
+    name: ${POSTGRES_EXPORTER_DB_NETWORK:-korus-backend_default}

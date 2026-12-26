@@ -13,3 +13,8 @@ scrape_configs:
       - targets: ["host.docker.internal:8000"]
         labels:
           instance: local
+
+  # 대상 파일이 없으면 PostgreSQL 관측은 비활성 상태입니다.
+  - job_name: korus-postgres
+    file_sd_configs:
+      - files: ["/etc/prometheus-targets/postgres-targets.yml"]

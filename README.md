@@ -151,6 +151,44 @@ docker compose -f monitoring/compose.yaml down
 - **수치가 나타나지 않으면** <http://127.0.0.1:9090/targets>에서 `korus-app`이 `UP`인지 봅니다. `DOWN`이면 개발 서버가 8000번 포트로 켜져 있는지 확인합니다.
 - **CPU와 메모리 그래프**는 Windows나 macOS에서 비어 있는 것이 정상입니다. 서버에 배포하면 표시됩니다.
 
+### PostgreSQL 대시보드와 알림 켜기
+
+`postgres_exporter`가 DB 통계를 읽고, 기존 Prometheus와 Grafana가 수집·표시·알림을 맡습니다. 컨테이너 PostgreSQL과 RDS PostgreSQL에 같은 대시보드와 알림 규칙을 씁니다.
+
+1. 대상 DB에 관리자 계정으로 접속해 모니터링 전용 계정을 만듭니다. 아래 `korus`는 실제 DB 이름으로 바꿉니다. `\password`는 `psql`에서 암호를 입력받습니다.
+
+   ```sql
+   CREATE ROLE korus_monitor LOGIN;
+   GRANT pg_monitor TO korus_monitor;
+   GRANT CONNECT ON DATABASE korus TO korus_monitor;
+   \password korus_monitor
+   ```
+
+2. `monitoring/.env.example`을 참고해 `monitoring/.env`에 `POSTGRES_EXPORTER_URI`, `POSTGRES_EXPORTER_USER`, `POSTGRES_EXPORTER_PASSWORD`를 적습니다. URI에는 사용자명과 암호를 넣지 않습니다. `monitoring/prometheus/postgres-targets.example.yml`을 같은 폴더의 `postgres-targets.yml`로 복사합니다. 각 exporter를 DB 인스턴스 한 곳에 연결합니다.
+
+3. DB 위치에 맞는 방식으로 실행합니다.
+
+| DB 위치 | exporter 구성 | Prometheus 수집 대상 |
+| --- | --- | --- |
+| 모니터링과 같은 Docker 호스트 | DB를 먼저 실행하고 `compose.postgres.yaml`과 `compose.postgres.docker.yaml`을 모니터링 Compose에 추가합니다. 로컬 기본 URI는 `db:5432/korus?sslmode=disable&connect_timeout=5`입니다. | 예제의 `postgres-exporter:9187` |
+| 별도 호스트의 PostgreSQL 컨테이너 | DB 호스트에서 DB Compose 파일과 `monitoring/compose.postgres.yaml`을 합쳐 `postgres-exporter`를 실행합니다. `POSTGRES_EXPORTER_BIND_ADDRESS`는 DB 호스트의 사설 IP로 설정하고 TCP 9187에 모니터링 서버만 접근하도록 제한합니다. | exporter의 사설 IP 또는 DNS 이름과 `:9187` |
+| RDS PostgreSQL | 모니터링 서버에서 `compose.postgres.yaml`과 `compose.postgres.tls.yaml`을 함께 사용합니다. RDS 엔드포인트와 포트를 URI에 적고 `?sslmode=verify-full&sslrootcert=/etc/postgres-exporter/ca.pem&connect_timeout=5`을 붙입니다. `POSTGRES_EXPORTER_CA_FILE`에 [RDS CA 번들](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html)의 절대 경로를 넣고, RDS에서 exporter 호스트의 DB 포트 접근을 허용합니다. 기본 포트는 TCP 5432입니다. | 예제의 `postgres-exporter:9187` |
+
+같은 Docker 호스트에 KORUS DB Compose를 실행 중이라면 아래 명령으로 대시보드를 띄울 수 있습니다. DB Compose의 프로젝트 이름이나 네트워크를 바꿨다면 `POSTGRES_EXPORTER_DB_NETWORK`에 실제 DB 네트워크 이름을 넣습니다.
+
+```bash
+docker compose --env-file monitoring/.env \
+  -f monitoring/compose.yaml \
+  -f monitoring/compose.postgres.yaml \
+  -f monitoring/compose.postgres.docker.yaml up -d
+```
+
+로컬에서도 알림을 받으려면 위 명령에 `-f monitoring/compose.alerts.yaml`을 추가하고 `monitoring/.env`의 `DISCORD_WEBHOOK_URL`에 테스트 채널 웹훅을 설정합니다. 모니터링 서버에서는 `compose.server.yaml`이 동일한 알림 규칙과 기존 수신자를 사용합니다. 종료할 때는 실행한 것과 같은 Compose 파일 목록으로 `down`을 실행합니다.
+
+- <http://127.0.0.1:9090/targets>에서 `korus-postgres`의 수집 상태를 확인합니다.
+- Grafana의 **KORUS PostgreSQL**에서 접속 상태, 연결 사용률, 트랜잭션, 데드락, DB별 크기를 확인합니다.
+- DB 크기는 PostgreSQL 데이터가 차지하는 공간입니다. RDS의 남은 저장 공간과 인스턴스 I/O는 필요한 경우 [CloudWatch RDS 지표](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-metrics.html)를 추가해 관측합니다.
+
 ### 대시보드 고치기
 
 화면에서 고친 내용은 파일로 저장해야 남습니다.
@@ -173,18 +211,22 @@ docker compose -f monitoring/compose.yaml down
 | 수집 중인 앱 서버가 없음 | 앱 서버가 2분 넘게 0대이거나 Prometheus가 멈춤 |
 | 서버 오류가 많음 | 최근 5분 요청의 5% 넘게 5xx 오류 |
 | 응답이 느림 | API의 p95가 10초를 넘는 상태가 5분 지속 |
+| PostgreSQL 지표 수집 실패 | Prometheus가 exporter에서 2분간 지표를 가져오지 못함 |
+| PostgreSQL 접속 실패 | exporter는 정상적으로 수집되지만 DB에 2분간 접속하지 못함 |
+| PostgreSQL 연결 사용률 증가 | 동시 연결 수가 최대 연결 수의 80%를 넘는 상태가 5분 지속 |
+| PostgreSQL 연결 통계 수집 실패 | DB 접속은 되지만 연결 수 또는 최대 연결 수 지표가 2분간 없음 |
 
 1. 디스코드에서 시험용 채널의 **채널 편집** → **연동** → **웹후크**로 들어가 웹훅을 만들고 주소를 복사합니다.
 2. `monitoring/.env.example`을 같은 폴더에 `.env`라는 이름으로 복사하고 `DISCORD_WEBHOOK_URL=` 뒤에 주소를 붙여 넣습니다. 주소를 아는 사람은 누구나 채널에 글을 쓸 수 있으므로 커밋하거나 채팅에 올리지 않습니다.
 3. 아래 명령으로 켭니다.
 
    ```bash
-   docker compose -f monitoring/compose.yaml -f monitoring/compose.alerts.yaml up -d --force-recreate
+   docker compose --env-file monitoring/.env -f monitoring/compose.yaml -f monitoring/compose.alerts.yaml up -d --force-recreate
    ```
 
 4. 개발 서버를 끄고 3~4분 기다리면 **앱 서버가 응답하지 않음** 메시지가 옵니다. 다시 켜면 몇 분 뒤 해결됐다는 메시지가 옵니다.
 
-알림 조건은 `monitoring/grafana/provisioning/alerting/rules.yml`에서 고치고, 3번 명령을 다시 실행해 반영합니다. 알림을 끄려면 `docker compose -f monitoring/compose.yaml down`을 실행합니다.
+앱 알림은 `monitoring/grafana/provisioning/alerting/rules.yml`, DB 알림은 같은 폴더의 `postgresql.yml`에서 고치고, 3번 명령을 다시 실행해 반영합니다. 알림을 끄려면 `docker compose -f monitoring/compose.yaml down`을 실행합니다.
 
 ## 폴더 구조
 
