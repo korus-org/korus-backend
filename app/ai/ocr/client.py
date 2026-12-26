@@ -1,12 +1,12 @@
 import asyncio
 import json
-import logging
 import time
 import uuid
 from collections.abc import Sequence
 from typing import Any
 
 import httpx
+import structlog
 
 from app.ai.ocr.exceptions import (
     OcrConfigError,
@@ -18,7 +18,7 @@ from app.ai.ocr.exceptions import (
 )
 from app.ai.ocr.schemas import OcrField, OcrImageInput, OcrPoint, OcrResult
 
-logger = logging.getLogger(__name__)
+logger = structlog.get_logger(__name__)
 
 # 확장자만 믿으면 위조되거나 손상된 파일이 외부 API로 나갈 수 있어 파일 시그니처(매직 바이트)로 판별합니다.
 _JPEG_MAGIC = b"\xff\xd8\xff"
@@ -220,10 +220,12 @@ class ClovaOcrClient:
         )
 
         # CLOVA OCR multipart 요청에는 파일 바이트와 함께 message JSON을 전달합니다.
-        request_id = str(uuid.uuid4())
+        clova_request_id = str(uuid.uuid4())
+        file_size_bytes = len(image.content)
+        started_at = time.perf_counter()
         message = {
             "version": "V2",
-            "requestId": request_id,
+            "requestId": clova_request_id,
             "timestamp": int(time.time() * 1000),
             "lang": lang,
             "images": [
@@ -248,19 +250,42 @@ class ClovaOcrClient:
                 },
             )
         except httpx.TimeoutException as exc:
-            logger.warning("CLOVA OCR 요청 타임아웃 (request_id=%s)", request_id)
+            duration_ms = round((time.perf_counter() - started_at) * 1000, 2)
+            logger.warning(
+                "clova_ocr_failed",
+                clova_request_id=clova_request_id,
+                image_format=image_format,
+                file_size_bytes=file_size_bytes,
+                duration_ms=duration_ms,
+                error_code=OcrTimeoutError.code,
+            )
             raise OcrTimeoutError(
                 "CLOVA OCR 응답 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요."
             ) from exc
         except httpx.HTTPError as exc:
-            logger.warning("CLOVA OCR 네트워크 오류 (request_id=%s)", request_id)
+            duration_ms = round((time.perf_counter() - started_at) * 1000, 2)
+            logger.warning(
+                "clova_ocr_failed",
+                clova_request_id=clova_request_id,
+                image_format=image_format,
+                file_size_bytes=file_size_bytes,
+                duration_ms=duration_ms,
+                error_code=OcrUpstreamError.code,
+                reason="network_error",
+            )
             raise OcrUpstreamError("CLOVA OCR 서버에 연결하지 못했습니다.") from exc
 
+        duration_ms = round((time.perf_counter() - started_at) * 1000, 2)
         if response.status_code != httpx.codes.OK:
             logger.warning(
-                "CLOVA OCR 비정상 응답 (request_id=%s, status=%d)",
-                request_id,
-                response.status_code,
+                "clova_ocr_failed",
+                clova_request_id=clova_request_id,
+                image_format=image_format,
+                file_size_bytes=file_size_bytes,
+                duration_ms=duration_ms,
+                status_code=response.status_code,
+                error_code=OcrUpstreamError.code,
+                reason="http_error",
             )
             raise OcrUpstreamError(
                 f"CLOVA OCR 요청이 실패했습니다 (HTTP {response.status_code})."
@@ -269,10 +294,29 @@ class ClovaOcrClient:
         try:
             payload = response.json()
         except ValueError as exc:
-            logger.warning("CLOVA OCR JSON 파싱 실패 (request_id=%s)", request_id)
+            logger.warning(
+                "clova_ocr_failed",
+                clova_request_id=clova_request_id,
+                image_format=image_format,
+                file_size_bytes=file_size_bytes,
+                duration_ms=duration_ms,
+                error_code=OcrUpstreamError.code,
+                reason="invalid_json",
+            )
             raise OcrUpstreamError("CLOVA OCR 응답을 해석하지 못했습니다.") from exc
 
         if not isinstance(payload, dict):
             raise OcrUpstreamError("CLOVA OCR 응답 형식이 올바르지 않습니다.")
 
-        return _parse_clova_response(image.filename, payload)
+        result = _parse_clova_response(image.filename, payload)
+        # 의뢰자 정보와 OCR 원문 텍스트는 보안 규칙상 로그에 남기지 않고 운영 지표만 기록합니다.
+        logger.info(
+            "clova_ocr_succeeded",
+            clova_request_id=clova_request_id,
+            image_format=image_format,
+            file_size_bytes=file_size_bytes,
+            duration_ms=duration_ms,
+            field_count=len(result.fields),
+            average_confidence=result.average_confidence,
+        )
+        return result

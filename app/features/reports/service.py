@@ -1,6 +1,9 @@
 """보고서 기능의 실제 업무 처리를 둡니다."""
 
+import time
 from collections.abc import Sequence
+
+import structlog
 
 from app.ai.ocr import ClovaOcrClient, OcrError, OcrImageInput, OcrResult
 from app.core.config import Settings
@@ -11,6 +14,8 @@ from app.features.reports.schemas import (
     ReportOcrItemResponse,
     ReportOcrPoint,
 )
+
+logger = structlog.get_logger(__name__)
 
 
 def create_ocr_client(settings: Settings) -> ClovaOcrClient:
@@ -105,6 +110,7 @@ async def extract_report_ocr(
             f"한 번에 최대 {settings.ocr_max_files_per_request}장까지만 업로드할 수 있습니다."
         )
 
+    started_at = time.perf_counter()
     client = ocr_client or create_ocr_client(settings)
     outcomes = await client.recognize_images(
         images,
@@ -120,11 +126,23 @@ async def extract_report_ocr(
         for image, outcome in zip(images, outcomes, strict=True)
     ]
     succeeded_count = sum(1 for item in results if item.status == "success")
+    failed_count = len(results) - succeeded_count
+    low_confidence_total = sum(item.low_confidence_count for item in results)
+    duration_ms = round((time.perf_counter() - started_at) * 1000, 2)
+
+    logger.info(
+        "report_ocr_batch_completed",
+        total_count=len(results),
+        succeeded_count=succeeded_count,
+        failed_count=failed_count,
+        low_confidence_total=low_confidence_total,
+        duration_ms=duration_ms,
+    )
 
     return ReportOcrBatchResponse(
         total_count=len(results),
         succeeded_count=succeeded_count,
-        failed_count=len(results) - succeeded_count,
+        failed_count=failed_count,
         low_confidence_threshold=settings.ocr_low_confidence_threshold,
         results=results,
     )

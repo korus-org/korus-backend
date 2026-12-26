@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -11,6 +12,15 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+    )
+
+    log_level: str = Field(
+        default="INFO",
+        description="로그 레벨 (DEBUG, INFO, WARNING, ERROR)",
+    )
+    log_format: Literal["console", "json"] = Field(
+        default="console",
+        description="로그 출력 형식 (로컬 개발: console, ELK/운영: json)",
     )
 
     clova_ocr_api_url: str = Field(

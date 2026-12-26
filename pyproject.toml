@@ -7,6 +7,7 @@ dependencies = [
     "httpx>=0.29.0",
     "prometheus-fastapi-instrumentator>=8.1.1",
     "pydantic-settings>=2.16.4",
+    "structlog>=26.1.0",
 ]
 
 [dependency-groups]
