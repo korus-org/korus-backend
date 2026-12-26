@@ -25,6 +25,14 @@ def get_ocr_client(
         "1장 이상의 SEM 시료 사진(JPG, PNG, TIFF)을 받아 CLOVA OCR로 텍스트와 수치 후보를 "
         "추출합니다. 사진에서 읽은 값은 사람이 원본과 대조해 검토한 뒤 확정 저장에 사용합니다."
     ),
+    # FastAPI는 이 함수를 부르기 전에 요청을 모두 받아 두므로, 너무 큰 요청은 받는 도중에 끊습니다.
+    max_body_size=get_settings().ocr_max_request_size_bytes,
+    # 1MB 이하 파일과 글은 메모리에 쌓여서 개수도 제한합니다. 장수를 조금 넘긴 요청에는
+    # 아래의 한국어 안내가 나가도록 파일은 두 배까지 받습니다.
+    form_limits={
+        "max_files": get_settings().ocr_max_files_per_request * 2,
+        "max_fields": 0,
+    },
 )
 async def extract_report_ocr(
     files: Annotated[
@@ -46,20 +54,11 @@ async def extract_report_ocr(
             detail=f"한 번에 최대 {settings.ocr_max_files_per_request}장까지만 업로드할 수 있습니다.",
         )
 
-    # 1GiB 서버 메모리를 보호하기 위해 1장당 최대 허용 크기 + 1바이트까지만 읽습니다.
-    max_read_bytes = settings.ocr_max_file_size_bytes + 1
-    images: list[OcrImageInput] = []
-    for upload in files:
-        try:
-            content = await upload.read(max_read_bytes)
-        finally:
-            await upload.close()
-        images.append(
-            OcrImageInput(
-                filename=upload.filename or "unnamed",
-                content=content,
-            )
-        )
+    # 사진을 메모리에 읽어 두면 큰 사진 몇 건에 서버가 꺼집니다. 임시 파일째 넘기고, FastAPI가 응답 뒤에 닫습니다.
+    images = [
+        OcrImageInput(filename=upload.filename or "unnamed", file=upload.file)
+        for upload in files
+    ]
 
     try:
         return await service.extract_report_ocr(

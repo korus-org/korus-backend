@@ -43,3 +43,10 @@ class OcrSettings(BaseSettings):
     @property
     def ocr_max_file_size_bytes(self) -> int:
         return self.ocr_max_file_size_mb * 1024 * 1024
+
+    @property
+    def ocr_max_request_size_bytes(self) -> int:
+        """사진을 모두 더한 크기에, 파일 이름처럼 함께 오는 정보의 몫으로 1MB를 더합니다."""
+        return (
+            self.ocr_max_files_per_request * self.ocr_max_file_size_bytes + 1024 * 1024
+        )

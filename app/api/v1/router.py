@@ -13,8 +13,12 @@ from app.features.revisions.router import router as revisions_router
 from app.features.scores.router import router as scores_router
 from app.features.tasks.router import router as tasks_router
 
+# 크기를 정하지 않으면 요청 본문을 끝까지 받아 메모리나 디스크가 넘칠 수 있습니다.
+# 파일을 받는 API는 라우터 함수에 `max_body_size`를 따로 적어 늘립니다.
+MAX_REQUEST_BYTES = 1024 * 1024
+
 # 기능 폴더를 새로 만들면 그 폴더의 router를 여기에 등록합니다.
-router = APIRouter(prefix="/api/v1")
+router = APIRouter(prefix="/api/v1", max_body_size=MAX_REQUEST_BYTES)
 router.include_router(admin_router)
 router.include_router(approvals_router)
 router.include_router(auth_router)

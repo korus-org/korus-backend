@@ -172,6 +172,7 @@ tests/                 테스트 (`unit/`: `app/` 구조 미러링 단위, `inte
 - `service.py`는 찾는 것이 없으면 `None`을 돌려주고, 규칙에 어긋나면 `exceptions.py`의 예외를 낸다. `HTTPException`은 `router.py`에서만 낸다. AI 도구도 `service.py`를 부르기 때문이다.
 - 오류 코드는 잘못된 입력 400, 로그인 안 함 401, 권한 없음 403, 대상 없음 404, 지금 할 수 없는 상태 409, 외부 AI 오류 503을 쓴다. `detail`에는 한국어 문장을 적는다.
 - 조회는 `GET`, 만들기는 `POST`(201), 고치기는 `PATCH`, 지우기는 `DELETE`(204), 그 밖의 동작은 `POST`(200)로 만든다. JSON 키는 `snake_case`로 쓰고, 응답을 `data`로 감싸지 않으며, 목록은 배열로 보낸다.
+- 요청 본문은 1MB까지만 받는다. 파일을 받는 API는 라우터에 `max_body_size`와 `form_limits`를 적어 늘리고, 파일을 `read()`로 메모리에 다 올리지 않고 연 채로 넘긴다(본보기 `reports/router.py`).
 - 로그는 `print` 대신 `logger = structlog.get_logger(__name__)`으로 남긴다. 새 기능이나 외부 호출·실패 경로를 만들 때는 [LOGGING.md](LOGGING.md)를 읽고 `logger.info("clova_ocr_succeeded", duration_ms=duration_ms)`처럼 영어 이벤트 이름과 운영 지표(처리 시간, 건수, 오류 코드 등)를 나눠 적는다.
 - 파일을 열 때 `encoding="utf-8"`을 적는다. Windows에서 한글이 깨지는 것을 막는다.
 
