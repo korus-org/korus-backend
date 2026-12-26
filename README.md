@@ -111,6 +111,13 @@ uv run fastapi dev
   docker compose -f compose.yaml -f compose.prod.yaml up -d --build
   ```
 
+## 프론트엔드(React) 연결
+
+화면과 API는 주소가 달라서, 서버가 허용한 주소의 화면만 API 응답을 읽을 수 있습니다(CORS). 허용할 주소는 환경변수 `CORS_ALLOW_ORIGINS`로 정합니다.
+
+- **로컬**: 따로 설정하지 않아도 <http://localhost:5173>에서 연 화면은 API를 부를 수 있습니다.
+- **배포**: 서버 환경변수에 `CORS_ALLOW_ORIGINS=https://app.example.com`처럼 실제 화면 주소를 적습니다. 여러 개면 쉼표로 구분하고, 주소 끝에 `/`를 붙이지 않습니다.
+
 ## 자주 쓰는 명령어
 
 | 하고 싶은 일 | 명령어 |
@@ -293,6 +300,13 @@ uv.lock                설치할 라이브러리의 정확한 버전 (직접 수
 
 ```bash
 uv run fastapi dev --port 8001
+```
+
+**브라우저 콘솔에 `blocked by CORS policy`가 나옵니다.**
+브라우저 주소창에 보이는 화면 주소가 `CORS_ALLOW_ORIGINS`에 없다는 뜻입니다. `localhost`와 `127.0.0.1`은 서로 다른 주소이고, 포트 번호도 같아야 합니다. 화면이 `5174`처럼 다른 포트로 열렸다면 `.env`에 아래처럼 적고 API 서버를 다시 켭니다.
+
+```bash
+CORS_ALLOW_ORIGINS=http://localhost:5173,http://localhost:5174
 ```
 
 **`ModuleNotFoundError`가 나옵니다.**

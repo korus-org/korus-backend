@@ -2,12 +2,13 @@ from functools import lru_cache
 
 from pydantic_settings import SettingsConfigDict
 
+from app.core.settings.cors import CorsSettings
 from app.core.settings.database import DatabaseSettings
 from app.core.settings.logging import LoggingSettings
 from app.core.settings.ocr import OcrSettings
 
 
-class Settings(LoggingSettings, DatabaseSettings, OcrSettings):
+class Settings(LoggingSettings, CorsSettings, DatabaseSettings, OcrSettings):
     """영역별 환경변수 설정을 하나로 묶은 앱 전체 설정입니다."""
 
     model_config = SettingsConfigDict(
