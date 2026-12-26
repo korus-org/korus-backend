@@ -11,6 +11,12 @@ services:
     # 운영 DB는 호스트 외부로 열지 않고 Docker 내부 네트워크로만 app이 접근합니다.
     ports: !override []
     restart: unless-stopped
+    logging: &rotated-logging
+      # 로그 수집 도구가 생기기 전까지 서버 디스크가 로그로 차지 않게 10MB씩 3개까지만 보관합니다.
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   app:
     build:
@@ -32,3 +38,4 @@ services:
         condition: service_healthy
     mem_limit: 512m
     restart: unless-stopped
+    logging: *rotated-logging
