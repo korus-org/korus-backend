@@ -1,6 +1,8 @@
 from collections.abc import Sequence
 from typing import Any
 
+from pydantic import ValidationError
+
 from app.ai.ocr.exceptions import (
     OcrFileTooLargeError,
     OcrInvalidFileError,
@@ -56,6 +58,46 @@ def _join_lines(fields: Sequence[OcrField]) -> str:
     return "\n".join(lines)
 
 
+def _parse_points(polygon: object) -> list[OcrPoint]:
+    if polygon is None:
+        return []
+    if not isinstance(polygon, dict):
+        raise OcrUpstreamError("CLOVA OCR 좌표 형식이 올바르지 않습니다.")
+    vertices = polygon.get("vertices", [])
+    if not isinstance(vertices, list):
+        raise OcrUpstreamError("CLOVA OCR 좌표 형식이 올바르지 않습니다.")
+    return [
+        OcrPoint.model_validate(vertex)
+        for vertex in vertices
+        if isinstance(vertex, dict) and "x" in vertex and "y" in vertex
+    ]
+
+
+def _parse_fields(raw_fields: object) -> list[OcrField]:
+    if raw_fields is None:
+        return []
+    if not isinstance(raw_fields, list):
+        raise OcrUpstreamError("CLOVA OCR 항목 형식이 올바르지 않습니다.")
+
+    fields: list[OcrField] = []
+    for idx, raw_field in enumerate(raw_fields):
+        if not isinstance(raw_field, dict):
+            continue
+        try:
+            field = OcrField(
+                index=idx,
+                text=raw_field.get("inferText", ""),
+                confidence=raw_field.get("inferConfidence", 0.0),
+                line_break=raw_field.get("lineBreak", False),
+                bounding_poly=_parse_points(raw_field.get("boundingPoly")),
+            )
+        except ValidationError as exc:
+            # 외부 응답 원문을 노출하지 않고 해당 이미지만 실패로 처리합니다.
+            raise OcrUpstreamError("CLOVA OCR 항목 값이 올바르지 않습니다.") from exc
+        fields.append(field)
+    return fields
+
+
 def parse_clova_response(filename: str, payload: dict[str, Any]) -> OcrResult:
     """CLOVA General OCR V2 응답 JSON을 내부 OcrResult 모델로 변환합니다."""
     images = payload.get("images")
@@ -69,26 +111,7 @@ def parse_clova_response(filename: str, payload: dict[str, Any]) -> OcrResult:
     if image_data.get("inferResult") != "SUCCESS":
         raise OcrUpstreamError("CLOVA OCR 이미지 인식에 실패했습니다.")
 
-    raw_fields = image_data.get("fields") or []
-    fields: list[OcrField] = []
-    for idx, raw_field in enumerate(raw_fields):
-        if not isinstance(raw_field, dict):
-            continue
-        vertices = (raw_field.get("boundingPoly") or {}).get("vertices") or []
-        points = [
-            OcrPoint(x=float(v["x"]), y=float(v["y"]))
-            for v in vertices
-            if isinstance(v, dict) and "x" in v and "y" in v
-        ]
-        fields.append(
-            OcrField(
-                index=idx,
-                text=str(raw_field.get("inferText", "")),
-                confidence=float(raw_field.get("inferConfidence", 0.0)),
-                line_break=bool(raw_field.get("lineBreak", False)),
-                bounding_poly=points,
-            )
-        )
+    fields = _parse_fields(image_data.get("fields"))
 
     converted_info = image_data.get("convertedImageInfo")
     image_width: int | None = None
