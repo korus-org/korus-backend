@@ -256,6 +256,19 @@ uv run fastapi dev --port 8001
 **`ModuleNotFoundError`가 나옵니다.**
 `korus-backend` 폴더 안인지 확인하고 `uv sync`를 다시 실행합니다. 명령어 앞에 `uv run`을 붙였는지도 확인합니다.
 
+**`Cannot connect to the Docker daemon`이 나옵니다.**
+[Docker Desktop](https://docs.docker.com/get-started/get-docker/) 앱이 꺼져 있습니다. Docker Desktop을 실행해 상태 표시가 초록색(Running)이 된 뒤 `docker compose up -d`를 다시 실행합니다.
+
+**`5432` 포트를 이미 사용 중(`port is already allocated`)이라고 나옵니다.**
+컴퓨터에 기존 PostgreSQL이 켜져 있는 경우입니다. 기존 PostgreSQL을 끄거나, `.env`에 `POSTGRES_PORT=5433`과 `DATABASE_URL=postgresql+psycopg://korus:korus@127.0.0.1:5433/korus`를 넣어 다른 포트로 실행합니다.
+
+**로컬 DB 데이터가 꼬여서 처음부터 깨끗하게 초기화하고 싶습니다.**
+아래 명령으로 볼륨을 지우고 새로 띄우면 `pgvector`가 켜진 빈 DB로 다시 시작됩니다.
+
+```bash
+docker compose down -v && docker compose up -d
+```
+
 ## 개발에 참여하기
 
 코드를 고치기 전에 [CONTRIBUTING.md](CONTRIBUTING.md)에서 이슈, 브랜치, 커밋, PR 규칙을 확인해 주세요.
