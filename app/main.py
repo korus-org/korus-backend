@@ -5,6 +5,8 @@ from contextlib import asynccontextmanager
 
 import structlog
 from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from prometheus_fastapi_instrumentator import Instrumentator
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
@@ -60,7 +62,12 @@ async def request_logging_middleware(
             duration_ms=duration_ms,
         )
         structlog.contextvars.clear_contextvars()
-        raise
+        # 예외를 그대로 넘기면 CORS 헤더 없는 500이 나가서, 화면에 CORS 오류로 잘못 보입니다.
+        return JSONResponse(
+            status_code=500,
+            content={"detail": "서버에서 오류가 발생했습니다."},
+            headers={"X-Request-ID": request_id},
+        )
 
     duration_ms = round((time.perf_counter() - started_at) * 1000, 2)
     response.headers["X-Request-ID"] = request_id
@@ -82,6 +89,17 @@ async def request_logging_middleware(
 Instrumentator(excluded_handlers=["^/metrics$"]).instrument(
     app, latency_lowr_buckets=(0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 30, 60)
 ).expose(app, include_in_schema=False)
+
+# 화면(React)은 API와 주소가 달라서, 허용한 주소가 아니면 브라우저가 응답을 막습니다.
+# 마지막에 등록한 미들웨어가 가장 바깥에서 실행됩니다. 오류 응답에도 CORS 헤더가 붙도록 맨 뒤에 둡니다.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_settings.cors_allow_origin_list,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+    expose_headers=["X-Request-ID"],
+)
 
 
 @app.get("/health")
