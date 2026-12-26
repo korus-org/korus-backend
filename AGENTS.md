@@ -9,6 +9,11 @@
 - 배포된 서비스의 장애나 보안 문제처럼 급한 수정만 핫픽스로 처리한다. 핫픽스인지 분명하지 않으면 사용자에게 묻는다. 이슈에 `hotfix` 라벨을 붙이고 최신 `origin/main`에서 `hotfix/<이슈번호>-<설명>` 브랜치를 만든다. `main` 대상 PR에 `Closes #12`를 적고, 승인 없이 CI를 통과하면 **Create a merge commit**을 사용한다.
 - 핫픽스를 병합한 뒤에는 `main`에서 `develop`으로 PR을 열어 **Create a merge commit**으로 합친다.
 
+## 코드 위치
+
+- 코드를 추가하거나 옮기기 전에 README의 [폴더 구조](README.md#폴더-구조)와 [지킬 규칙](README.md#지킬-규칙)을 읽고 따른다.
+- 기능 코드는 `app/features/<기능>/`의 `router.py`, `schemas.py`, `service.py`에 두고, 여러 기능이 함께 쓰는 AI 코드는 `app/ai/`에 둔다.
+
 ## 작업과 푸시
 
 - 작업을 시작할 때 [CONTRIBUTING.md](CONTRIBUTING.md)를 읽고 브랜치, 이슈, 커밋, PR 규칙을 적용한다.
