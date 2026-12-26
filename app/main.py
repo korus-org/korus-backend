@@ -1,22 +1,41 @@
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 
 import structlog
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from prometheus_fastapi_instrumentator import Instrumentator
+from pydantic import BaseModel
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.v1.router import router as v1_router
 from app.core.config import get_settings
 from app.core.logging import configure_logging
+from app.db.session import DbSession, check_db_connection, close_engine
 
 _settings = get_settings()
 configure_logging(log_level=_settings.log_level, log_format=_settings.log_format)
 
 logger = structlog.get_logger(__name__)
 
-app = FastAPI(title="korus-backend")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """앱 종료 시 DB 커넥션 풀을 안전하게 닫습니다."""
+    yield
+    close_engine()
+
+
+app = FastAPI(title="korus-backend", lifespan=lifespan)
 app.include_router(v1_router)
+
+
+class DbHealthResponse(BaseModel):
+    """데이터베이스 연결 상태 응답입니다."""
+
+    status: str
+    is_pgvector_enabled: bool
 
 
 @app.middleware("http")
@@ -68,3 +87,15 @@ Instrumentator(excluded_handlers=["^/metrics$"]).instrument(
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/health/db", summary="PostgreSQL 연결 확인")
+def health_db(db: DbSession) -> DbHealthResponse:
+    try:
+        is_pgvector_enabled = check_db_connection(db)
+    except SQLAlchemyError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="데이터베이스에 연결할 수 없습니다.",
+        ) from exc
+    return DbHealthResponse(status="ok", is_pgvector_enabled=is_pgvector_enabled)

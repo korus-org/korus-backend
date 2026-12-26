@@ -92,16 +92,34 @@ uv run fastapi dev
 | 주소 | 내용 |
 | --- | --- |
 | <http://127.0.0.1:8000/health> | `{"status":"ok"}`가 보이면 성공입니다. |
+| <http://127.0.0.1:8000/health/db> | 로컬 PostgreSQL(`docker compose up -d`)과 `pgvector` 연결 상태를 확인합니다. |
 | <http://127.0.0.1:8000/docs> | API 문서입니다. 브라우저에서 API를 직접 호출해 볼 수 있습니다. |
 
 코드를 저장하면 서버가 자동으로 다시 시작됩니다. 서버를 끄려면 터미널에서 `Ctrl + C`를 누릅니다.
+
+## PostgreSQL · Docker 실행 (개발용 / 배포용)
+
+- **개발용 (`compose.yaml`)**: 빠른 핫 리로드와 IDE 디버깅을 위해 앱은 로컬(`uv run fastapi dev`)에서 실행하고, **PostgreSQL 16 + pgvector만 Docker로 실행**합니다.
+  ```bash
+  docker compose up -d
+  uv run fastapi dev
+  ```
+  <http://127.0.0.1:8000/health/db>에서 `{"status":"ok","is_pgvector_enabled":true}`가 나오면 DB 연동 완료입니다. 다 썼으면 `docker compose down`으로 끕니다.
+
+- **배포용 (`Dockerfile` + `compose.prod.yaml`)**: 서버 배포 시에는 앱까지 컨테이너 이미지로 빌드해 함께 실행합니다. 운영에서는 `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` 환경변수가 필수이며, DB 포트는 외부에 열리지 않습니다. (AWS RDS 등 외부 DB를 쓸 때는 `DATABASE_URL`을 지정합니다.)
+  ```bash
+  docker compose -f compose.yaml -f compose.prod.yaml up -d --build
+  ```
 
 ## 자주 쓰는 명령어
 
 | 하고 싶은 일 | 명령어 |
 | --- | --- |
+| 로컬 DB 켜기 / 끄기 | `docker compose up -d` / `docker compose down` |
 | 개발 서버 실행 | `uv run fastapi dev` |
-| 테스트 | `uv run pytest` |
+| 전체 테스트 | `uv run pytest` |
+| 단위 테스트만 실행 | `uv run pytest tests/unit` |
+| 실제 PostgreSQL 연동 테스트 | `RUN_DB_TESTS=1 uv run pytest tests/integration/test_db_connection.py` |
 | 린트 오류 확인하고 고치기 | `uv run ruff check --fix .` |
 | 코드 형식 맞추기 | `uv run ruff format .` |
 | 라이브러리 추가 | `uv add <이름>` |
@@ -195,9 +213,9 @@ app/
     rag/               규정 절 분할, pgvector 저장, 검색 (1, 7)
     writer/            양식에 맞춰 문서 쓰기, 한글 파일 저장 (12, 14)
   db/                  DB 연결, 표 정의
-  core/                설정, 기준 날짜, 파일 저장소
+  core/                설정(config.py, settings/), 기준 날짜, 파일 저장소
 monitoring/            Prometheus·Grafana 설정과 대시보드
-tests/                 테스트
+tests/                 테스트 (unit/: app/ 구조 미러링 단위 테스트, integration/: 통합·DB 연동 테스트)
 pyproject.toml         프로젝트 설정과 라이브러리 목록
 uv.lock                설치할 라이브러리의 정확한 버전 (직접 수정하지 않습니다)
 ```
@@ -237,6 +255,19 @@ uv run fastapi dev --port 8001
 
 **`ModuleNotFoundError`가 나옵니다.**
 `korus-backend` 폴더 안인지 확인하고 `uv sync`를 다시 실행합니다. 명령어 앞에 `uv run`을 붙였는지도 확인합니다.
+
+**`Cannot connect to the Docker daemon`이 나옵니다.**
+[Docker Desktop](https://docs.docker.com/get-started/get-docker/) 앱이 꺼져 있습니다. Docker Desktop을 실행해 상태 표시가 초록색(Running)이 된 뒤 `docker compose up -d`를 다시 실행합니다.
+
+**`5432` 포트를 이미 사용 중(`port is already allocated`)이라고 나옵니다.**
+컴퓨터에 기존 PostgreSQL이 켜져 있는 경우입니다. 기존 PostgreSQL을 끄거나, `.env`에 `POSTGRES_PORT=5433`과 `DATABASE_URL=postgresql+psycopg://korus:korus@127.0.0.1:5433/korus`를 넣어 다른 포트로 실행합니다.
+
+**로컬 DB 데이터가 꼬여서 처음부터 깨끗하게 초기화하고 싶습니다.**
+아래 명령으로 볼륨을 지우고 새로 띄우면 `pgvector`가 켜진 빈 DB로 다시 시작됩니다.
+
+```bash
+docker compose down -v && docker compose up -d
+```
 
 ## 개발에 참여하기
 

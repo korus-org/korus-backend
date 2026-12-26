@@ -5,8 +5,11 @@ requires-python = ">=3.13"
 dependencies = [
     "fastapi[standard]>=0.168.4",
     "httpx>=0.29.0",
+    "pgvector>=0.5.1",
     "prometheus-fastapi-instrumentator>=8.1.1",
+    "psycopg[binary]>=3.3.11",
     "pydantic-settings>=2.16.4",
+    "sqlalchemy>=2.1.10",
     "structlog>=26.1.0",
 ]
 
@@ -19,6 +22,11 @@ dev = [
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+# 여러 기능 폴더에 같은 테스트 파일명(test_service.py 등)이 있어도 모듈 이름이 충돌하지 않게 합니다.
+addopts = ["--import-mode=importlib"]
+markers = [
+    "db: 실제 PostgreSQL 컨테이너가 필요한 통합 테스트 (RUN_DB_TESTS=1로 실행)",
+]
 
 [tool.ruff.lint]
 # ANN: 타입, DTZ: 시간대 없는 날짜, FAST: FastAPI 사용법, N: 이름 모양, T20: print, TID: import 방향과 경로
