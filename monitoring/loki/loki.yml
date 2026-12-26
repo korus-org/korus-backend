@@ -1,4 +1,4 @@
-# 개인 컴퓨터에서 쓰는 Loki 설정입니다. 로그를 Docker 볼륨에 7일 동안 보관합니다.
+# 개인 컴퓨터와 모니터링 서버가 함께 쓰는 Loki 설정입니다. 로그를 Docker 볼륨에 7일 동안 보관합니다.
 auth_enabled: false
 
 server:
