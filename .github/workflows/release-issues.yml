@@ -1,0 +1,34 @@
+# 릴리스 PR(develop → main) 본문에 작업이 끝난 이슈를 "Closes #번호"로 적습니다.
+# 규칙은 .github/scripts/release-issues.js 상단 주석을 참고하세요.
+name: 릴리스 이슈 정리
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+    branches: [main]
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: write
+
+concurrency:
+  group: release-issues-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  closes:
+    if: github.head_ref == 'develop' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const releaseIssues = require('./.github/scripts/release-issues.js');
+            await releaseIssues({ github, context, core });
