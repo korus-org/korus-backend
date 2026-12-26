@@ -1,1 +1,130 @@
-"""실제 일을 하는 함수를 둡니다. DB 조회도 여기서 합니다."""
+"""보고서 기능의 실제 업무 처리를 둡니다."""
+
+from collections.abc import Sequence
+
+from app.ai.ocr import ClovaOcrClient, OcrError, OcrImageInput, OcrResult
+from app.core.config import Settings
+from app.features.reports.schemas import (
+    NumericCandidate,
+    ReportOcrBatchResponse,
+    ReportOcrField,
+    ReportOcrItemResponse,
+    ReportOcrPoint,
+)
+
+
+def create_ocr_client(settings: Settings) -> ClovaOcrClient:
+    """앱 설정으로 CLOVA OCR 클라이언트를 생성합니다."""
+    return ClovaOcrClient(
+        api_url=settings.clova_ocr_api_url,
+        secret_key=settings.clova_ocr_secret_key.get_secret_value(),
+        timeout_seconds=settings.clova_ocr_timeout_seconds,
+        max_file_size_bytes=settings.ocr_max_file_size_bytes,
+    )
+
+
+def _contains_digit(text: str) -> bool:
+    """숫자가 포함된 텍스트인지 단순 판별합니다."""
+    return any(ch.isdigit() for ch in text)
+
+
+def _build_item_response(
+    filename: str,
+    outcome: OcrResult | OcrError,
+    *,
+    low_confidence_threshold: float,
+) -> ReportOcrItemResponse:
+    if isinstance(outcome, OcrError):
+        return ReportOcrItemResponse(
+            filename=filename,
+            status="failed",
+            error_code=outcome.code,
+            error_message=outcome.message,
+        )
+
+    fields: list[ReportOcrField] = []
+    numeric_candidates: list[NumericCandidate] = []
+    low_confidence_count = 0
+
+    for raw_field in outcome.fields:
+        needs_review = raw_field.confidence < low_confidence_threshold
+        if needs_review:
+            low_confidence_count += 1
+
+        points = [ReportOcrPoint(x=pt.x, y=pt.y) for pt in raw_field.bounding_poly]
+        field = ReportOcrField(
+            index=raw_field.index,
+            text=raw_field.text,
+            confidence=raw_field.confidence,
+            needs_review=needs_review,
+            line_break=raw_field.line_break,
+            bounding_poly=points,
+        )
+        fields.append(field)
+
+        if _contains_digit(raw_field.text):
+            numeric_candidates.append(
+                NumericCandidate(
+                    field_index=raw_field.index,
+                    text=raw_field.text,
+                    confidence=raw_field.confidence,
+                    needs_review=needs_review,
+                    bounding_poly=points,
+                )
+            )
+
+    return ReportOcrItemResponse(
+        filename=outcome.filename,
+        status="success",
+        full_text=outcome.full_text,
+        average_confidence=outcome.average_confidence,
+        image_width=outcome.image_width,
+        image_height=outcome.image_height,
+        needs_review=low_confidence_count > 0,
+        low_confidence_count=low_confidence_count,
+        fields=fields,
+        numeric_candidates=numeric_candidates,
+    )
+
+
+async def extract_report_ocr(
+    images: Sequence[OcrImageInput],
+    *,
+    settings: Settings,
+    ocr_client: ClovaOcrClient | None = None,
+) -> ReportOcrBatchResponse:
+    """여러 이미지에서 OCR 텍스트와 수치 후보를 추출합니다.
+
+    추후 별도 워커로 분리하더라도 그대로 호출할 수 있도록 FastAPI 객체에 의존하지 않습니다.
+    """
+    if not images:
+        raise ValueError("최소 1장 이상의 이미지를 업로드해야 합니다.")
+
+    if len(images) > settings.ocr_max_files_per_request:
+        raise ValueError(
+            f"한 번에 최대 {settings.ocr_max_files_per_request}장까지만 업로드할 수 있습니다."
+        )
+
+    client = ocr_client or create_ocr_client(settings)
+    outcomes = await client.recognize_images(
+        images,
+        max_concurrency=settings.ocr_max_concurrency,
+    )
+
+    results = [
+        _build_item_response(
+            image.filename,
+            outcome,
+            low_confidence_threshold=settings.ocr_low_confidence_threshold,
+        )
+        for image, outcome in zip(images, outcomes, strict=True)
+    ]
+    succeeded_count = sum(1 for item in results if item.status == "success")
+
+    return ReportOcrBatchResponse(
+        total_count=len(results),
+        succeeded_count=succeeded_count,
+        failed_count=len(results) - succeeded_count,
+        low_confidence_threshold=settings.ocr_low_confidence_threshold,
+        results=results,
+    )
