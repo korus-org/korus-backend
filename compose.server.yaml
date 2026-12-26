@@ -13,6 +13,8 @@ services:
       # ALB가 알려 주는 접속 정보(HTTPS 여부)를 믿을 주소입니다. VPC 대역과 같아야 합니다.
       # 없으면 리다이렉트가 http:// 주소로 나가는데, ALB는 443만 받으므로 접속이 실패합니다.
       FORWARDED_ALLOW_IPS: 10.42.0.0/16
+      # ALB가 연결을 유지하는 시간(120초)보다 길어야 합니다. 짧으면 가끔 502 오류가 납니다.
+      UVICORN_TIMEOUT_KEEP_ALIVE: "130"
       CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:?화면 주소가 필요합니다. 예 https://app.example.com}
       # 비워 두면 DB를 쓰지 않는 환경으로 실행합니다.
       DATABASE_URL: ${DATABASE_URL:-}

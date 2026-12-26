@@ -12,6 +12,8 @@ services:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Grafana 관리자 암호가 필요합니다}
       GF_AUTH_ANONYMOUS_ENABLED: "false"
       GF_USERS_ALLOW_SIGN_UP: "false"
+      # monitor.<도메인>으로 들어온 사람에게 Grafana 내부 수치(/metrics)를 보여 주지 않습니다.
+      GF_METRICS_ENABLED: "false"
       # 브라우저는 ALB에 HTTPS로 접속하므로 로그인 쿠키를 HTTPS에서만 보냅니다.
       GF_SECURITY_COOKIE_SECURE: "true"
       # 디스코드 알림을 보낼 주소입니다. 관리자 암호처럼 Parameter Store에서 읽어 넣습니다.
