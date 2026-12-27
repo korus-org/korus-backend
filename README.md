@@ -137,6 +137,22 @@ AWS에서는 앱 서버와 모니터링 서버가 나뉘어 있고, 서버마다
 
 앱에 새 환경 변수를 추가하면 `compose.server.yaml`의 `environment`에도 적습니다. 적지 않으면 서버의 앱에 전달되지 않습니다.
 
+### 자동 배포
+
+`develop`을 `main`에 병합하면 [배포 워크플로](.github/workflows/deploy.yml)가 이미지를 ECR에 올리고 앱 서버와 모니터링 서버를 차례로 배포합니다. 새 버전이 정상으로 뜨지 않으면 직전 버전으로 되돌립니다. 수동으로 다시 배포하려면 Actions 탭 → **배포** → **Run workflow**에서 `main`을 고릅니다.
+
+아래 설정을 저장소의 Settings → Secrets and variables → Actions에 넣어야 배포가 시작됩니다. `DEPLOY_ENVIRONMENT`가 없으면 워크플로는 건너뜁니다. AWS 쪽 역할과 서버는 `korus-infra`에서 아직 만드는 중이므로, 만들어지기 전에는 넣지 않습니다.
+
+| 종류 | 이름 | 값 |
+| --- | --- | --- |
+| Variable | `DEPLOY_ENVIRONMENT` | `dev` 또는 `demo` |
+| Variable | `AWS_REGION` | 예: `ap-southeast-2` |
+| Secret | `AWS_DEPLOY_ROLE_ARN` | 배포에 쓰는 IAM 역할의 ARN |
+| Secret | `DEPLOY_BUCKET` | 배포 번들을 올릴 S3 버킷 이름 |
+| Secret | `DEPLOY_DISCORD_WEBHOOK_URL` | 배포 결과를 알릴 디스코드 웹훅. 없으면 알리지 않습니다. 서버 장애 알림과 다른 채널을 씁니다. |
+
+서버로 보내는 파일은 [`build_bundles.py`](.github/scripts/build_bundles.py)가 고릅니다. compose 파일에 새 설정 파일이나 필수 환경 변수를 추가해 배포할 수 없게 되면 `tests/integration/test_deploy_bundles.py`가 실패합니다. 새 필수 환경 변수는 `korus-infra`의 `scripts/server-deploy.sh`에서도 넘겨야 합니다.
+
 ## 프론트엔드(React) 연결
 
 화면과 API는 주소가 달라서, 서버가 허용한 주소의 화면만 API 응답을 읽을 수 있습니다(CORS). 허용할 주소는 환경변수 `CORS_ALLOW_ORIGINS`로 정합니다.
