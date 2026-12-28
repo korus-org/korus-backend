@@ -30,6 +30,8 @@ WORKDIR /app
 RUN useradd --create-home --shell /usr/sbin/nologin app
 
 COPY --from=builder --chown=app:app /app/.venv /app/.venv
+COPY --chown=app:app alembic.ini ./alembic.ini
+COPY --chown=app:app migrations ./migrations
 COPY --chown=app:app app ./app
 
 USER app
