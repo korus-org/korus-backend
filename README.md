@@ -109,7 +109,7 @@ uv run fastapi dev
 
 ### DB 마이그레이션 (Alembic)
 
-테이블 구조 변경은 `migrations/` 아래 파일로 버전 관리합니다.
+테이블 구조 변경은 `migrations/` 아래 파일로 버전 관리합니다. 표·컬럼 타입과 마이그레이션 상세 규칙은 [DATABASE.md](DATABASE.md)를 따릅니다.
 
 1. **최신 변경 반영 (`git pull` 후)**: 로컬 PostgreSQL을 켠 상태에서 `uv run alembic upgrade head`를 실행합니다.
 2. **새 테이블·컬럼 추가 시**: `app/db/tables/<기능>.py`에 모델을 정의한 뒤 `uv run alembic revision --autogenerate -m "설명"`으로 마이그레이션 파일을 만들고, 생성된 파일을 눈으로 확인한 뒤 `uv run alembic upgrade head`로 검증해 함께 커밋합니다.

@@ -65,7 +65,7 @@ tests/                 테스트 (`unit/`: `app/` 구조 미러링 단위, `inte
 | `app/core/clock.py` | 기준 날짜 (`today()`), 한국 시간대 (`KST`) |
 | `app/core/storage.py` | 파일 저장소 |
 | `app/db/session.py` | DB 연결 (`DbSession`) |
-| `app/db/tables/<기능>.py` | 표 정의. 여러 기능이 같은 표를 쓰므로 여기에만 둔다 |
+| `app/db/tables/<기능>.py` | 표 정의([DATABASE.md](DATABASE.md)). 여러 기능이 같은 표를 씀 |
 | `app/features/auth/dependencies.py` | 로그인한 사용자 (`CurrentUser`), 직위 확인 (`require_role`) |
 | `app/features/chat/tools.py` | AI가 고를 도구 |
 | `app/ai/llm/client.py`, `masking.py`, `guards.py` | LLM과 임베딩 호출, 의뢰자 정보 가리기, 공격 문장 검사 |
@@ -223,7 +223,7 @@ def calculate_uncertainty(
 
 ## 기술 선택
 
-- DB는 PostgreSQL 16을 쓰고, 벡터는 pgvector로 저장하고 검색한다. 기획서, 수업 코드, 예전 코드에 나오는 Qdrant, Chroma, SQLite는 PostgreSQL과 pgvector로 바꿔서 가져온다.
+- DB는 PostgreSQL 16 + pgvector를 쓴다. 표·컬럼·마이그레이션은 [DATABASE.md](DATABASE.md)를 따르고, Qdrant·Chroma·SQLite는 쓰지 않는다.
 - 사진과 손글씨는 네이버 클라우드 CLOVA OCR API로 읽는다.
 - 앱 서버의 메모리는 1GiB다. 임베딩 모델과 OCR 모델을 앱에서 직접 실행하지 않고, `torch`나 `sentence-transformers` 같은 라이브러리를 추가하지 않는다.
 - 앱 서버는 교체될 수 있다. 파일은 `app/core/`의 파일 저장소에, 작업 상태는 DB에 저장하고 서버의 디스크나 메모리에만 두지 않는다.
