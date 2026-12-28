@@ -102,9 +102,18 @@ uv run fastapi dev
 - **개발용 (`compose.yaml`)**: 빠른 핫 리로드와 IDE 디버깅을 위해 앱은 로컬(`uv run fastapi dev`)에서 실행하고, **PostgreSQL 16 + pgvector만 Docker로 실행**합니다.
   ```bash
   docker compose up -d
+  uv run alembic upgrade head
   uv run fastapi dev
   ```
   <http://127.0.0.1:8000/health/db>에서 `{"status":"ok","is_pgvector_enabled":true}`가 나오면 DB 연동 완료입니다. 다 썼으면 `docker compose down`으로 끕니다.
+
+### DB 마이그레이션 (Alembic)
+
+테이블 구조 변경은 `migrations/` 아래 파일로 버전 관리합니다.
+
+1. **최신 변경 반영 (`git pull` 후)**: 로컬 PostgreSQL을 켠 상태에서 `uv run alembic upgrade head`를 실행합니다.
+2. **새 테이블·컬럼 추가 시**: `app/db/tables/<기능>.py`에 모델을 정의한 뒤 `uv run alembic revision --autogenerate -m "설명"`으로 마이그레이션 파일을 만들고, 생성된 파일을 눈으로 확인한 뒤 `uv run alembic upgrade head`로 검증해 함께 커밋합니다.
+3. **주의사항**: 이미 `develop`에 병합된 마이그레이션 파일은 수정하지 않고 새 파일을 추가합니다. 동시 작업으로 head가 2개 이상 생기면 단위 테스트(`test_alembic_has_single_head`)가 실패하므로 최신 `develop` 리비전 뒤에 `down_revision`을 이어 맞춥니다.
 
 - **배포용 (`Dockerfile` + `compose.prod.yaml`)**: 서버 배포 시에는 앱까지 컨테이너 이미지로 빌드해 함께 실행합니다. 운영에서는 `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` 환경변수가 필수이며, DB 포트는 외부에 열리지 않습니다. (AWS RDS 등 외부 DB를 쓸 때는 `DATABASE_URL`을 지정합니다.)
   ```bash
@@ -132,6 +141,7 @@ AWS에서는 앱 서버와 모니터링 서버가 나뉘어 있고, 서버마다
 | 앱 | `EC2_INSTANCE_ID` (필수) | 어느 서버의 로그인지 구분하는 값 |
 | 앱 | `DATABASE_URL` | 비워 두면 DB를 쓰지 않습니다. 이때 `/health/db`는 `{"status":"disabled"}`와 200을 돌려주고, DB 장애는 503을 돌려줍니다. |
 | 앱 | `CLOVA_OCR_API_URL`, `CLOVA_OCR_SECRET_KEY` | OCR을 쓸 때 넣습니다. |
+| 앱 | `STORAGE_BACKEND`, `STORAGE_S3_BUCKET`, `STORAGE_S3_REGION` | 공용 파일 저장소 설정입니다. 운영에서 S3를 쓸 때 `STORAGE_BACKEND=s3`와 버킷을 지정합니다. |
 | 모니터링 | `GRAFANA_ADMIN_PASSWORD`, `DISCORD_WEBHOOK_URL` (필수) | Grafana 관리자 암호와 알림을 보낼 웹훅 주소 |
 | 모니터링 | `GRAFANA_ROOT_URL` | 알림 메시지의 링크에 쓰는 주소. 예: `https://monitor.example.com/` |
 
@@ -165,10 +175,12 @@ AWS에서는 앱 서버와 모니터링 서버가 나뉘어 있고, 서버마다
 | 하고 싶은 일 | 명령어 |
 | --- | --- |
 | 로컬 DB 켜기 / 끄기 | `docker compose up -d` / `docker compose down` |
+| DB 마이그레이션 반영 | `uv run alembic upgrade head` |
+| 새 마이그레이션 파일 생성 | `uv run alembic revision --autogenerate -m "설명"` |
 | 개발 서버 실행 | `uv run fastapi dev` |
 | 전체 테스트 | `uv run pytest` |
 | 단위 테스트만 실행 | `uv run pytest tests/unit` |
-| 실제 PostgreSQL 연동 테스트 | `RUN_DB_TESTS=1 uv run pytest tests/integration/test_db_connection.py` |
+| 실제 PostgreSQL 연동 테스트 | `RUN_DB_TESTS=1 uv run pytest -m db` |
 | 린트 오류 확인하고 고치기 | `uv run ruff check --fix .` |
 | 코드 형식 맞추기 | `uv run ruff format .` |
 | 라이브러리 추가 | `uv add <이름>` |
