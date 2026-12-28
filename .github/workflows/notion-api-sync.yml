@@ -1,0 +1,60 @@
+name: Notion API 명세 동기화
+
+on:
+  push:
+    branches: [develop]
+  # 수동 실행 메뉴는 워크플로가 기본 브랜치에 포함된 뒤 GitHub에 표시됩니다.
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 변경 예정 내용을 로그로만 출력
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# 수동 실행과 develop push가 같은 DB 행을 동시에 만들지 않도록 순서대로 실행합니다.
+concurrency:
+  group: notion-api-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # 실행 대기 중 들어온 변경까지 포함한 develop의 현재 명세를 씁니다.
+          ref: develop
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.13.9'
+
+      - name: OpenAPI 추출 및 동기화 테스트
+        run: |
+          uv run --locked --no-dev python -c 'import json; from app.main import app; print(json.dumps(app.openapi(), ensure_ascii=False))' > "$RUNNER_TEMP/openapi.json"
+          KORUS_OPENAPI_PATH="$RUNNER_TEMP/openapi.json" node --test .github/scripts/notion-api-sync.test.js
+
+      - name: Notion API 명세 동기화
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          NOTION_API_DATA_SOURCE_ID: ${{ vars.NOTION_API_DATA_SOURCE_ID }}
+        with:
+          script: |
+            const { main } = require('./.github/scripts/notion-api-sync.js');
+            await main({
+              file: `${process.env.RUNNER_TEMP}/openapi.json`,
+              apply: context.eventName === 'push' || ${{ inputs.dry_run == false }},
+              info: core.info,
+              warn: core.warning,
+            });

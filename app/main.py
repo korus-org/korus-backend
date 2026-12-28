@@ -9,9 +9,10 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from prometheus_fastapi_instrumentator import Instrumentator
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.api.schemas import ErrorResponse
 from app.api.v1.router import router as v1_router
 from app.core.config import get_settings
 from app.core.logging import configure_logging
@@ -37,11 +38,17 @@ app = FastAPI(title="korus-backend", lifespan=lifespan)
 app.include_router(v1_router)
 
 
+class HealthResponse(BaseModel):
+    status: str = Field(description="서버가 요청에 응답하면 ok")
+
+
 class DbHealthResponse(BaseModel):
     """데이터베이스 연결 상태 응답입니다."""
 
-    status: str
-    is_pgvector_enabled: bool
+    status: str = Field(description="DB에 연결되면 ok, DB를 끈 환경에서는 disabled")
+    is_pgvector_enabled: bool = Field(
+        description="PostgreSQL에 pgvector 확장이 활성화되어 있는지 여부"
+    )
 
 
 def get_request_id(request: Request) -> str:
@@ -122,12 +129,28 @@ app.add_middleware(
 )
 
 
-@app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok"}
+@app.get(
+    "/health",
+    tags=["시스템"],
+    summary="서버 상태 확인",
+    description="백엔드 서버가 요청에 응답할 수 있는지 확인합니다.",
+)
+def health() -> HealthResponse:
+    return HealthResponse(status="ok")
 
 
-@app.get("/health/db", summary="PostgreSQL 연결 확인")
+@app.get(
+    "/health/db",
+    tags=["시스템"],
+    summary="PostgreSQL 연결 확인",
+    description="PostgreSQL 연결과 pgvector 확장 활성화 여부를 확인합니다.",
+    responses={
+        503: {
+            "model": ErrorResponse,
+            "description": "PostgreSQL에 연결할 수 없습니다.",
+        },
+    },
+)
 def health_db(db: DbSession) -> DbHealthResponse:
     # DB를 일부러 끈 환경을 장애(503)와 구분합니다.
     if db.bind is None:

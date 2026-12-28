@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from app.ai.ocr.client import ClovaOcrClient
 from app.ai.ocr.exceptions import OcrConfigError
 from app.ai.ocr.schemas import OcrImageInput
+from app.api.schemas import ErrorResponse
 from app.core.config import Settings, get_settings
 from app.features.reports import service
 from app.features.reports.schemas import ReportOcrBatchResponse
@@ -23,8 +24,20 @@ def get_ocr_client(
     summary="SEM 시료 사진 OCR 추출",
     description=(
         "1장 이상의 SEM 시료 사진(JPG, PNG, TIFF)을 받아 CLOVA OCR로 텍스트와 수치 후보를 "
-        "추출합니다. 사진에서 읽은 값은 사람이 원본과 대조해 검토한 뒤 확정 저장에 사용합니다."
+        "추출합니다. 이미지나 결과는 저장하지 않습니다. 개별 이미지가 실패해도 "
+        "성공 응답 안에 이미지별 처리 상태를 반환합니다. "
+        "사진에서 읽은 값은 사람이 원본과 대조한 뒤 확정 저장에 사용합니다."
     ),
+    responses={
+        400: {
+            "model": ErrorResponse,
+            "description": "이미지 개수나 요청 크기가 제한에 어긋나거나 폼을 읽을 수 없습니다.",
+        },
+        503: {
+            "model": ErrorResponse,
+            "description": "서버에 CLOVA OCR 설정이 누락되었습니다.",
+        },
+    },
     # FastAPI는 이 함수를 부르기 전에 요청을 모두 받아 두므로, 너무 큰 요청은 받는 도중에 끊습니다.
     max_body_size=get_settings().ocr_max_request_size_bytes,
     # 1MB 이하 파일과 글은 메모리에 쌓여서 개수도 제한합니다. 장수를 조금 넘긴 요청에는
@@ -37,7 +50,10 @@ def get_ocr_client(
 async def extract_report_ocr(
     files: Annotated[
         list[UploadFile],
-        File(description="OCR을 수행할 이미지 목록 (JPG, PNG, TIFF, 최대 10장)"),
+        File(
+            description="같은 files 키에 반복해서 첨부하는 JPG, PNG, TIFF 이미지 목록입니다. "
+            "기본 제한은 최대 10장, 장당 20MB입니다."
+        ),
     ],
     settings: Annotated[Settings, Depends(get_settings)],
     ocr_client: Annotated[ClovaOcrClient, Depends(get_ocr_client)],
