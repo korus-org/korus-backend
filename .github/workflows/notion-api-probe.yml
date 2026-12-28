@@ -1,0 +1,22 @@
+name: Notion API 연결 확인
+on:
+  push:
+    branches: [ci/62-notion-api-sync]
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: 대상 데이터 소스 읽기 확인
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          DATA_SOURCE_ID: ${{ vars.NOTION_API_DATA_SOURCE_ID }}
+        run: |
+          test -n "$NOTION_TOKEN"
+          test -n "$DATA_SOURCE_ID"
+          code=$(curl --silent --show-error --output "$RUNNER_TEMP/notion-probe.json" --write-out '%{http_code}' \
+            --header "Authorization: Bearer $NOTION_TOKEN" --header 'Notion-Version: 2025-09-03' \
+            "https://api.notion.com/v1/data_sources/$DATA_SOURCE_ID")
+          echo "Notion 데이터 소스 조회 HTTP $code"
+          test "$code" = 200
