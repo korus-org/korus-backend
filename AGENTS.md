@@ -4,8 +4,7 @@
 
 ## 브랜치와 배포
 
-- 원격 `develop`이 있으면 최신 `origin/develop`에서 작업 브랜치를 만들고 `develop`을 대상으로 PR을 연다. 리뷰 1명과 CI를 통과한 뒤 **Squash and merge**를 사용한다.
-- 원격 `develop`이 생기기 전에는 최신 `origin/main`에서 작업 브랜치를 만들고 `main`을 대상으로 PR을 연다. 진행 중인 PR은 현재 대상 브랜치를 따른다.
+- 최신 `origin/develop`에서 작업 브랜치를 만들고 `develop`을 대상으로 PR을 연다. 리뷰 1명과 CI를 통과한 뒤 **Squash and merge**를 사용한다. 진행 중인 PR은 현재 대상 브랜치를 따른다.
 - 릴리스 PR은 `develop`에서 `main`으로 열고, 리뷰와 CI를 통과한 뒤 **Create a merge commit**을 사용한다. 운영 배포 워크플로는 `main`의 `push` 이벤트에서 실행하도록 구성한다.
 - `develop` 대상 PR에는 `관련 이슈 #12`처럼 참조를 적고, 릴리스 PR에는 포함된 작업의 이슈를 모두 `Closes #12`로 적는다.
 - 배포된 서비스의 장애나 보안 문제처럼 급한 수정만 핫픽스로 처리한다. 핫픽스인지 분명하지 않으면 사용자에게 묻는다. 이슈에 `hotfix` 라벨을 붙이고 최신 `origin/main`에서 `hotfix/<이슈번호>-<설명>` 브랜치를 만든다. `main` 대상 PR에 `Closes #12`를 적고, 승인 없이 CI를 통과하면 **Create a merge commit**을 사용한다.
@@ -225,9 +224,10 @@ def calculate_uncertainty(
 
 - DB는 PostgreSQL 16을 쓰고, 벡터는 pgvector로 저장하고 검색한다. 기획서, 수업 코드, 예전 코드에 나오는 Qdrant, Chroma, SQLite는 PostgreSQL과 pgvector로 바꿔서 가져온다.
 - 사진과 손글씨는 네이버 클라우드 CLOVA OCR API로 읽는다.
-- 앱 서버의 메모리는 1GiB다. 임베딩 모델과 OCR 모델을 앱에서 직접 실행하지 않고, `torch`나 `sentence-transformers` 같은 라이브러리를 추가하지 않는다.
+- 예외: 규정 검색은 Qdrant로 먼저 만들고 pgvector와 같은 평가 질문으로 비교해 벡터 DB를 정한다. 그 전에는 Qdrant를 로컬에서만 쓴다([RAG.md](RAG.md)).
+- 앱 서버의 메모리는 1GiB다. 임베딩·OCR 모델을 앱에서 직접 실행하지 않고, `torch`나 `sentence-transformers` 같은 라이브러리를 추가하지 않는다.
 - 앱 서버는 교체될 수 있다. 파일은 `app/core/`의 파일 저장소에, 작업 상태는 DB에 저장하고 서버의 디스크나 메모리에만 두지 않는다.
-- 아직 정하지 않은 것: LLM과 임베딩 모델, 에이전트 도구, 한글 파일 처리 도구, 자동 작성할 문서 종류, 의뢰자 정보가 보이는 사진을 OCR로 보낼지 여부. 필요하면 임의로 고르지 말고 선택지와 추천을 설명한 뒤 사용자에게 확인한다. 정해지면 이 목록을 고친다.
+- 아직 정하지 않은 것: LLM과 임베딩 모델, 에이전트 도구, 한글 파일 처리 도구, 자동 작성할 문서 종류, 의뢰자 정보가 보이는 사진을 OCR로 보낼지 여부. 임의로 고르지 말고 선택지와 추천을 설명한 뒤 사용자에게 확인한다. 정해지면 이 목록을 고친다.
 
 ## 작업을 마치기 전에
 
