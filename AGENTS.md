@@ -152,6 +152,7 @@ tests/                 테스트 (`unit/`: `app/` 구조 미러링 단위, `inte
 ## 코드 작성
 
 - 기능의 할 일과 확인 방법은 GitHub 이슈와 팀 노션의 "KORUS 개발 체크리스트"에 있다. 내용을 볼 수 없으면 추측하지 말고 사용자에게 보여 달라고 한다.
+- 모든 API에 `summary`와 `description`을 적는다. 요청·응답 모델의 필드에는 `Field(description=...)`을 적고, 파일이나 경로 매개변수에도 해당 선언에 설명을 적는다. API가 직접 내는 에러는 `responses=`에 선언한다. 명세가 미확정이면 `openapi_extra={"x-spec-status": "draft"}`로 표시한다.
 - 새 API는 `schemas.py`, `service.py`, `router.py` 순서로 만들고 `tests/`에 테스트를 추가한다. 테스트는 외부 API를 부르지 않고 가짜 응답으로 확인한다.
 - 다른 기능의 일이 필요하면 그 기능의 `service.py` 함수를 부른다. 화면용 API와 AI 도구도 같은 함수를 쓰고, 코드를 복사하지 않는다.
 - `app/ai/`, `app/db/`, `app/core/`에서는 `app.features`를 import하지 않는다. 서로 불러오다가 앱이 켜지지 않을 수 있다. `ruff check`에서 `TID251` 오류가 나면 `noqa`로 넘기지 말고 코드를 맞는 위치로 옮긴다.
