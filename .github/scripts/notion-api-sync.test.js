@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { test } = require('node:test');
 const { buildSpecs } = require('./openapi-notion.js');
-const { syncSpecs } = require('./notion-api-sync.js');
+const { createNotionClient, syncSpecs } = require('./notion-api-sync.js');
 
 const filepath = process.env.KORUS_OPENAPI_PATH;
 const KEY = 'POST /api/v1/reports/ocr';
@@ -168,4 +168,32 @@ test('본문 쓰기에 실패하면 기존 토글에 남은 해시를 제거해 
   changes.length = 0;
   await syncSpecs(notion, specs, options);
   assert.match(managed.toggle.rich_text[0].plain_text, /^자동 생성 명세 \[[a-f0-9]{16}\]$/);
+});
+
+test('Notion에 보내는 토글과 본문 블록, 표의 자식 행에 object를 포함한다', async (context) => {
+  const requests = [];
+  context.mock.method(globalThis, 'fetch', async (url, { method, body }) => {
+    requests.push({ url, method, children: JSON.parse(body).children });
+    return Response.json({ results: [{ id: 'created-block' }] });
+  });
+
+  const notion = createNotionClient('test-token', 'source');
+  const children = [
+    { type: 'toggle', toggle: { rich_text: [] } },
+    { type: 'heading_2', heading_2: { rich_text: [] } },
+    { type: 'paragraph', paragraph: { rich_text: [] } },
+    { type: 'table', table: { table_width: 1, children: [{ type: 'table_row', table_row: { cells: [[]] } }] } },
+  ];
+  assert.deepEqual(await notion.appendBlocks('page', children), [{ id: 'created-block' }]);
+
+  const [request] = requests;
+  assert.equal(request.method, 'PATCH');
+  assert.equal(request.url, 'https://api.notion.com/v1/blocks/page/children');
+  assert.deepEqual(request.children.map(({ type, object }) => [type, object]), [
+    ['toggle', 'block'], ['heading_2', 'block'], ['paragraph', 'block'], ['table', 'block'],
+  ]);
+  assert.deepEqual(request.children[3].table.children, [
+    { object: 'block', type: 'table_row', table_row: { cells: [[]] } },
+  ]);
+  assert.equal(Object.hasOwn(children[3].table.children[0], 'object'), false);
 });

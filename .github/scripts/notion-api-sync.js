@@ -52,6 +52,15 @@ function buildBlocks(sections) {
   return blocks;
 }
 
+function serializeBlock(block) {
+  const body = block[block.type];
+  return {
+    object: 'block',
+    ...block,
+    [block.type]: body.children ? { ...body, children: body.children.map(serializeBlock) } : body,
+  };
+}
+
 function createNotionClient(token, dataSourceId) {
   const sourcePath = `/data_sources/${encodeURIComponent(dataSourceId)}`;
 
@@ -105,7 +114,9 @@ function createNotionClient(token, dataSourceId) {
     appendBlocks: async (id, blocks) => {
       const created = [];
       for (let offset = 0; offset < blocks.length; offset += 8) {
-        const { results } = await request('PATCH', `/blocks/${id}/children`, { children: blocks.slice(offset, offset + 8) });
+        // API 요청에만 블록 유형을 붙여 본문이 같으면 기존 해시를 사용합니다.
+        const children = blocks.slice(offset, offset + 8).map(serializeBlock);
+        const { results } = await request('PATCH', `/blocks/${id}/children`, { children });
         created.push(...results);
       }
       return created;
@@ -227,7 +238,7 @@ async function main({ file, apply = false, offline = false, endpoint, info, warn
   await syncSpecs(createNotionClient(NOTION_TOKEN, NOTION_API_DATA_SOURCE_ID), specs, { apply, info, warn });
 }
 
-module.exports = { main, syncSpecs, getPropertyChanges };
+module.exports = { createNotionClient, main, syncSpecs };
 
 if (require.main === module) {
   const { values, positionals } = parseArgs({
