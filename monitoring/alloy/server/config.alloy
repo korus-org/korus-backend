@@ -1,0 +1,88 @@
+// 앱 EC2용: FastAPI 컨테이너의 로그를 모니터링 서버의 Loki로 보냅니다.
+// LOKI_URL과 EC2_INSTANCE_ID는 compose.server.yaml이 넣어 줍니다.
+local.file_match "docker" {
+  path_targets = [{
+    "__path__" = "/var/lib/docker/containers/*/*-json.log",
+    "job"      = "korus-app",
+    // Prometheus와 같은 이름을 써서, 수치와 로그가 같은 서버의 것인지 맞춰 봅니다.
+    "instance" = sys.env("EC2_INSTANCE_ID"),
+  }]
+}
+
+loki.source.file "docker" {
+  targets    = local.file_match.docker.targets
+  forward_to = [loki.process.app.receiver]
+}
+
+loki.process "app" {
+  forward_to = [loki.write.monitoring.receiver]
+
+  // FastAPI 컨테이너의 로그만 남깁니다. tag는 compose.server.yaml에 있습니다.
+  stage.json {
+    expressions = { tag = "attrs.tag" }
+  }
+
+  stage.labels {
+    values = { tag = "" }
+  }
+
+  stage.match {
+    selector = "{tag!=\"korus-app\"}"
+    action   = "drop"
+  }
+
+  stage.label_drop {
+    values = ["tag"]
+  }
+
+  // Docker가 감싼 껍데기를 벗겨 앱이 남긴 JSON만 꺼냅니다.
+  stage.docker { }
+
+  // Docker는 16KB가 넘는 줄을 나눠 저장합니다. DB 오류처럼 스택이 긴 로그도 한 줄로 다시 잇습니다.
+  // 앱의 JSON은 항상 {"로 시작하고 안에 줄바꿈이 없으므로, 이을 때 생긴 줄바꿈은 모두 지웁니다.
+  stage.multiline {
+    firstline     = "^{\""
+    max_wait_time = "1s"
+  }
+
+  stage.replace {
+    expression = "(\n)"
+    replace    = ""
+  }
+
+  // 앱의 JSON 로그만 보냅니다. 앱이 켜지다 멈추면 나오는 일반 오류문은 비밀값을 가리지 않으므로 버립니다.
+  stage.match {
+    selector = "{job=\"korus-app\"} !~ \"^[{]\""
+    action   = "drop"
+  }
+
+  stage.json {
+    expressions = { level = "level", timestamp = "timestamp", path = "path" }
+  }
+
+  // ALB와 Docker가 몇 초마다 부르는 상태 확인은 보내지 않습니다.
+  stage.drop {
+    source = "path"
+    value  = "/health"
+  }
+
+  // request_id처럼 값이 계속 바뀌는 것은 라벨로 만들지 않습니다. Loki가 느려집니다.
+  stage.labels {
+    values = { level = "" }
+  }
+
+  stage.timestamp {
+    source = "timestamp"
+    format = "RFC3339Nano"
+  }
+}
+
+loki.write "monitoring" {
+  endpoint {
+    url = sys.env("LOKI_URL") + "/loki/api/v1/push"
+
+    // 모니터링 서버가 멈추면 다시 켜질 때까지 계속 시도합니다. 기본값은 10번 뒤에 로그를 버립니다.
+    max_backoff_retries = 0
+    max_backoff_period  = "30s"
+  }
+}

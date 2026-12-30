@@ -1,4 +1,5 @@
 import asyncio
+from io import BytesIO
 from unittest.mock import create_autospec
 
 import pytest
@@ -18,7 +19,8 @@ def test_invalid_batch_size_skips_recognition(
 ) -> None:
     ocr_settings.ocr_max_files_per_request = 2
     images = [
-        OcrImageInput(filename=f"{n}.jpg", content=JPEG_BYTES) for n in range(count)
+        OcrImageInput(filename=f"{n}.jpg", file=BytesIO(JPEG_BYTES))
+        for n in range(count)
     ]
     client = create_autospec(ClovaOcrClient, instance=True)
 
@@ -35,8 +37,8 @@ def test_review_threshold_applies_to_each_field_and_preserves_candidate_location
 ) -> None:
     ocr_settings.ocr_low_confidence_threshold = 0.9
     images = [
-        OcrImageInput(filename="first.jpg", content=JPEG_BYTES),
-        OcrImageInput(filename="second.jpg", content=JPEG_BYTES),
+        OcrImageInput(filename="first.jpg", file=BytesIO(JPEG_BYTES)),
+        OcrImageInput(filename="second.jpg", file=BytesIO(JPEG_BYTES)),
     ]
     client = create_autospec(ClovaOcrClient, instance=True)
     client.recognize_images.return_value = [

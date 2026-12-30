@@ -1,3 +1,4 @@
+import re
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -8,9 +9,10 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from prometheus_fastapi_instrumentator import Instrumentator
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.api.schemas import ErrorResponse
 from app.api.v1.router import router as v1_router
 from app.core.config import get_settings
 from app.core.logging import configure_logging
@@ -20,6 +22,9 @@ _settings = get_settings()
 configure_logging(log_level=_settings.log_level, log_format=_settings.log_format)
 
 logger = structlog.get_logger(__name__)
+
+# 요청 번호는 모든 로그와 응답 헤더에 그대로 나가므로 짧고 단순한 글자만 받습니다.
+REQUEST_ID_PATTERN = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
 
 @asynccontextmanager
@@ -33,11 +38,25 @@ app = FastAPI(title="korus-backend", lifespan=lifespan)
 app.include_router(v1_router)
 
 
+class HealthResponse(BaseModel):
+    status: str = Field(description="서버가 요청에 응답하면 ok")
+
+
 class DbHealthResponse(BaseModel):
     """데이터베이스 연결 상태 응답입니다."""
 
-    status: str
-    is_pgvector_enabled: bool
+    status: str = Field(description="DB에 연결되면 ok, DB를 끈 환경에서는 disabled")
+    is_pgvector_enabled: bool = Field(
+        description="PostgreSQL에 pgvector 확장이 활성화되어 있는지 여부"
+    )
+
+
+def get_request_id(request: Request) -> str:
+    """보낸 쪽이 정한 요청 번호를 쓰고, 없거나 형식에 맞지 않으면 새로 만듭니다."""
+    request_id = request.headers.get("X-Request-ID", "")
+    if REQUEST_ID_PATTERN.fullmatch(request_id):
+        return request_id
+    return uuid.uuid4().hex
 
 
 @app.middleware("http")
@@ -46,7 +65,7 @@ async def request_logging_middleware(
     call_next: Callable[[Request], Awaitable[Response]],
 ) -> Response:
     """요청마다 X-Request-ID를 바인딩하고 처리 시간과 상태 코드를 구조화 로그로 남깁니다."""
-    request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex
+    request_id = get_request_id(request)
     structlog.contextvars.clear_contextvars()
     structlog.contextvars.bind_contextvars(request_id=request_id)
 
@@ -67,6 +86,14 @@ async def request_logging_middleware(
             status_code=500,
             content={"detail": "서버에서 오류가 발생했습니다."},
             headers={"X-Request-ID": request_id},
+        )
+
+    if response.status_code == 413:
+        # `max_body_size`를 넘으면 FastAPI가 영어 문장으로 413을 보냅니다. 팀 규칙대로 400과 한국어로 바꿉니다.
+        logger.warning("http_request_blocked", error_code="request_too_large")
+        response = JSONResponse(
+            status_code=400,
+            content={"detail": "요청이 너무 큽니다. 파일 크기나 개수를 줄여 주세요."},
         )
 
     duration_ms = round((time.perf_counter() - started_at) * 1000, 2)
@@ -102,13 +129,32 @@ app.add_middleware(
 )
 
 
-@app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok"}
+@app.get(
+    "/health",
+    tags=["시스템"],
+    summary="서버 상태 확인",
+    description="백엔드 서버가 요청에 응답할 수 있는지 확인합니다.",
+)
+def health() -> HealthResponse:
+    return HealthResponse(status="ok")
 
 
-@app.get("/health/db", summary="PostgreSQL 연결 확인")
+@app.get(
+    "/health/db",
+    tags=["시스템"],
+    summary="PostgreSQL 연결 확인",
+    description="PostgreSQL 연결과 pgvector 확장 활성화 여부를 확인합니다.",
+    responses={
+        503: {
+            "model": ErrorResponse,
+            "description": "PostgreSQL에 연결할 수 없습니다.",
+        },
+    },
+)
 def health_db(db: DbSession) -> DbHealthResponse:
+    # DB를 일부러 끈 환경을 장애(503)와 구분합니다.
+    if db.bind is None:
+        return DbHealthResponse(status="disabled", is_pgvector_enabled=False)
     try:
         is_pgvector_enabled = check_db_connection(db)
     except SQLAlchemyError as exc:

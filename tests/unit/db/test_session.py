@@ -8,9 +8,9 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy.exc import OperationalError
 
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
-from app.db.session import check_db_connection, get_db
+from app.db.session import check_db_connection, close_engine, get_db
 from app.main import app
 
 
@@ -105,3 +105,20 @@ def test_health_db_returns_503_when_db_unreachable() -> None:
 
     assert response.status_code == 503
     assert response.json() == {"detail": "데이터베이스에 연결할 수 없습니다."}
+
+
+def test_health_db_returns_disabled_when_database_url_is_empty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "")
+    get_settings.cache_clear()
+    close_engine()
+    try:
+        response = TestClient(app).get("/health/db")
+    finally:
+        # 다음 테스트가 원래 설정으로 다시 만들도록 캐시를 비웁니다.
+        get_settings.cache_clear()
+        close_engine()
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "disabled", "is_pgvector_enabled": False}

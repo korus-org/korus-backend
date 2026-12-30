@@ -81,7 +81,41 @@ uv sync
 
 Python 3.13이 없으면 함께 내려받고, 프로젝트 전용 가상환경(`.venv` 폴더)에 라이브러리를 설치합니다. 앞에 `uv run`을 붙이면 이 가상환경에서 실행되므로 가상환경을 직접 켤 필요가 없습니다.
 
-### 6. 서버 실행
+### 6. 환경 설정 파일(`.env`) 만들기
+
+예시 파일을 복사합니다.
+
+**Windows**
+
+```powershell
+Copy-Item .env.example .env
+```
+
+**macOS**
+
+```bash
+cp .env.example .env
+```
+
+로컬 개발은 복사한 그대로 시작할 수 있습니다. `.env`는 Git에 올라가지 않습니다.
+
+| 변수 | 적는 때 |
+| --- | --- |
+| `CLOVA_OCR_API_URL`, `CLOVA_OCR_SECRET_KEY` | OCR을 쓸 때만 적습니다. 값은 팀원에게 따로 받고, 저장소·이슈·PR에는 올리지 않습니다. |
+| `DATABASE_URL` | 기본 Docker DB를 쓰면 주석으로 둡니다. |
+| `POSTGRES_PORT` | 5432 포트가 겹칠 때만 바꿉니다([문제가 생겼을 때](#문제가-생겼을-때) 참고). |
+
+이미 `.env`를 만들었다면 `DATABASE_URL=`처럼 값이 빈 줄이 있는지 확인하고 지웁니다. 이 줄이 있으면 DB 연결이 꺼져 `/health/db`가 `disabled`를 보여 줍니다.
+
+### 7. 로컬 DB 켜기
+
+[Docker Desktop](https://docs.docker.com/get-started/get-docker/)을 설치하고 실행한 뒤 아래 명령을 실행합니다. DB가 필요 없는 작업이면 건너뜁니다.
+
+```bash
+docker compose up -d
+```
+
+### 8. 서버 실행
 
 ```bash
 uv run fastapi dev
@@ -102,14 +136,73 @@ uv run fastapi dev
 - **개발용 (`compose.yaml`)**: 빠른 핫 리로드와 IDE 디버깅을 위해 앱은 로컬(`uv run fastapi dev`)에서 실행하고, **PostgreSQL 16 + pgvector만 Docker로 실행**합니다.
   ```bash
   docker compose up -d
+  uv run alembic upgrade head
   uv run fastapi dev
   ```
   <http://127.0.0.1:8000/health/db>에서 `{"status":"ok","is_pgvector_enabled":true}`가 나오면 DB 연동 완료입니다. 다 썼으면 `docker compose down`으로 끕니다.
+
+### Swagger에서 OCR과 측정값 저장 확인하기
+
+1. 위 명령으로 DB와 서버를 켭니다. OCR을 실제로 부르려면 `.env`에 `CLOVA_OCR_API_URL`과 `CLOVA_OCR_SECRET_KEY`를 넣습니다. 없으면 OCR API만 503을 돌려줍니다.
+2. 다른 터미널에서 `uv run python -m scripts.create_sample_report`를 실행해 연습용 보고서를 만들고, 출력된 `report_id`를 적어 둡니다.
+3. <http://127.0.0.1:8000/docs>의 **보고서**에서 `POST /api/v1/reports/ocr` → `POST /api/v1/reports/{report_id}/readings` → `GET /api/v1/reports/{report_id}/readings` 순서로 호출합니다.
+
+### DB 마이그레이션 (Alembic)
+
+테이블 구조 변경은 `migrations/` 아래 파일로 버전 관리합니다. 표·컬럼 타입과 마이그레이션 상세 규칙은 [DATABASE.md](DATABASE.md)를 따릅니다.
+
+1. **최신 변경 반영 (`git pull` 후)**: 로컬 PostgreSQL을 켠 상태에서 `uv run alembic upgrade head`를 실행합니다.
+2. **새 테이블·컬럼 추가 시**: `app/db/tables/<기능>.py`에 모델을 정의한 뒤 `uv run alembic revision --autogenerate -m "설명"`으로 마이그레이션 파일을 만들고, 생성된 파일을 눈으로 확인한 뒤 `uv run alembic upgrade head`로 검증해 함께 커밋합니다.
+3. **주의사항**: 이미 `develop`에 병합된 마이그레이션 파일은 수정하지 않고 새 파일을 추가합니다. 동시 작업으로 head가 2개 이상 생기면 단위 테스트(`test_alembic_has_single_head`)가 실패하므로 최신 `develop` 리비전 뒤에 `down_revision`을 이어 맞춥니다.
 
 - **배포용 (`Dockerfile` + `compose.prod.yaml`)**: 서버 배포 시에는 앱까지 컨테이너 이미지로 빌드해 함께 실행합니다. 운영에서는 `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` 환경변수가 필수이며, DB 포트는 외부에 열리지 않습니다. (AWS RDS 등 외부 DB를 쓸 때는 `DATABASE_URL`을 지정합니다.)
   ```bash
   docker compose -f compose.yaml -f compose.prod.yaml up -d --build
   ```
+  `migrate` 컨테이너가 DB 표를 먼저 최신으로 맞춘 뒤 앱이 켜집니다. Swagger는 <http://127.0.0.1:8000/docs>에서 엽니다.
+
+### AWS 서버에서 실행하기
+
+AWS에서는 앱 서버와 모니터링 서버가 나뉘어 있고, 서버마다 쓰는 Compose 파일이 다릅니다. 평소에는 배포 스크립트(`korus-infra`의 `scripts/ssm-deploy.sh`)가 실행하므로 직접 입력할 일은 없습니다.
+
+| 서버 | 실행하는 것 | 명령 |
+| --- | --- | --- |
+| 앱 | FastAPI, Alloy | `docker compose -f compose.server.yaml up -d --remove-orphans` |
+| 모니터링 | Prometheus, Grafana, Loki | `monitoring/`에서 `docker compose -f compose.yaml -f compose.server.yaml -f compose.logs.yaml -f compose.logs.server.yaml up -d --remove-orphans --force-recreate` |
+
+앱 서버의 Alloy가 FastAPI 로그를 모니터링 서버의 Loki로 보냅니다. 앱 서버가 교체돼도 이미 보낸 로그는 7일 동안 남습니다. 모니터링 서버가 멈추면 다시 켜진 뒤 이어서 보냅니다. 다만 그동안 로그가 10MB 넘게 쌓이면 일부가 빠질 수 있습니다.
+
+서버에 필요한 환경 변수입니다. 필수 값이 없으면 실행되지 않습니다.
+
+| 서버 | 이름 | 값 |
+| --- | --- | --- |
+| 앱 | `BACKEND_IMAGE` (필수) | ECR 이미지 주소. `<ECR 주소>@sha256:...`처럼 다이제스트로 적습니다. |
+| 앱 | `CORS_ALLOW_ORIGINS` (필수) | 화면 주소. 예: `https://app.example.com` |
+| 앱 | `LOKI_URL` (필수) | 모니터링 서버의 사설 주소. 예: `http://10.42.10.10:3100` |
+| 앱 | `EC2_INSTANCE_ID` (필수) | 어느 서버의 로그인지 구분하는 값 |
+| 앱 | `DATABASE_URL` | 비워 두면 DB를 쓰지 않습니다. 이때 `/health/db`는 `{"status":"disabled"}`와 200을 돌려주고, DB 장애는 503을 돌려줍니다. |
+| 앱 | `CLOVA_OCR_API_URL`, `CLOVA_OCR_SECRET_KEY` | OCR을 쓸 때 넣습니다. |
+| 앱 | `STORAGE_BACKEND`, `STORAGE_S3_BUCKET`, `STORAGE_S3_REGION` | 공용 파일 저장소 설정입니다. 운영에서 S3를 쓸 때 `STORAGE_BACKEND=s3`와 버킷을 지정합니다. |
+| 모니터링 | `GRAFANA_ADMIN_PASSWORD`, `DISCORD_WEBHOOK_URL` (필수) | Grafana 관리자 암호와 알림을 보낼 웹훅 주소 |
+| 모니터링 | `GRAFANA_ROOT_URL` | 알림 메시지의 링크에 쓰는 주소. 예: `https://monitor.example.com/` |
+
+앱에 새 환경 변수를 추가하면 `compose.server.yaml`의 `environment`에도 적습니다. 적지 않으면 서버의 앱에 전달되지 않습니다.
+
+### 자동 배포
+
+`develop`을 `main`에 병합하면 [배포 워크플로](.github/workflows/deploy.yml)가 이미지를 ECR에 올리고 앱 서버와 모니터링 서버를 차례로 배포합니다. 새 버전이 정상으로 뜨지 않으면 직전 버전으로 되돌립니다. 수동으로 다시 배포하려면 Actions 탭 → **배포** → **Run workflow**에서 `main`을 고릅니다.
+
+아래 설정을 저장소의 Settings → Secrets and variables → Actions에 넣어야 배포가 시작됩니다. `DEPLOY_ENVIRONMENT`가 없으면 워크플로는 건너뜁니다. AWS 쪽 역할과 서버는 `korus-infra`에서 아직 만드는 중이므로, 만들어지기 전에는 넣지 않습니다.
+
+| 종류 | 이름 | 값 |
+| --- | --- | --- |
+| Variable | `DEPLOY_ENVIRONMENT` | `dev` 또는 `demo` |
+| Variable | `AWS_REGION` | 예: `ap-southeast-2` |
+| Secret | `AWS_DEPLOY_ROLE_ARN` | 배포에 쓰는 IAM 역할의 ARN |
+| Secret | `DEPLOY_BUCKET` | 배포 번들을 올릴 S3 버킷 이름 |
+| Secret | `DEPLOY_DISCORD_WEBHOOK_URL` | 배포 결과를 알릴 디스코드 웹훅. 없으면 알리지 않습니다. 서버 장애 알림과 다른 채널을 씁니다. |
+
+서버로 보내는 파일은 [`build_bundles.py`](.github/scripts/build_bundles.py)가 고릅니다. compose 파일에 새 설정 파일이나 필수 환경 변수를 추가해 배포할 수 없게 되면 `tests/integration/test_deploy_bundles.py`가 실패합니다. 새 필수 환경 변수는 `korus-infra`의 `scripts/server-deploy.sh`에서도 넘겨야 합니다.
 
 ## 프론트엔드(React) 연결
 
@@ -123,10 +216,13 @@ uv run fastapi dev
 | 하고 싶은 일 | 명령어 |
 | --- | --- |
 | 로컬 DB 켜기 / 끄기 | `docker compose up -d` / `docker compose down` |
+| DB 마이그레이션 반영 | `uv run alembic upgrade head` |
+| 연습용 보고서 만들기 | `uv run python -m scripts.create_sample_report` |
+| 새 마이그레이션 파일 생성 | `uv run alembic revision --autogenerate -m "설명"` |
 | 개발 서버 실행 | `uv run fastapi dev` |
 | 전체 테스트 | `uv run pytest` |
 | 단위 테스트만 실행 | `uv run pytest tests/unit` |
-| 실제 PostgreSQL 연동 테스트 | `RUN_DB_TESTS=1 uv run pytest tests/integration/test_db_connection.py` |
+| 실제 PostgreSQL 연동 테스트 | `RUN_DB_TESTS=1 uv run pytest -m db` |
 | 린트 오류 확인하고 고치기 | `uv run ruff check --fix .` |
 | 코드 형식 맞추기 | `uv run ruff format .` |
 | 라이브러리 추가 | `uv add <이름>` |

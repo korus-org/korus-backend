@@ -30,7 +30,12 @@ WORKDIR /app
 RUN useradd --create-home --shell /usr/sbin/nologin app
 
 COPY --from=builder --chown=app:app /app/.venv /app/.venv
+COPY --chown=app:app alembic.ini ./alembic.ini
+COPY --chown=app:app migrations ./migrations
 COPY --chown=app:app app ./app
+
+# 로컬 저장소(STORAGE_BACKEND=local)를 쓸 때 app 계정이 업로드 파일을 쓸 수 있어야 합니다.
+RUN install -d -o app -g app data data/uploads
 
 USER app
 

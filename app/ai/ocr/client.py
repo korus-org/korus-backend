@@ -13,7 +13,11 @@ from app.ai.ocr.exceptions import (
     OcrTimeoutError,
     OcrUpstreamError,
 )
-from app.ai.ocr.parser import detect_image_format, parse_clova_response
+from app.ai.ocr.parser import (
+    detect_image_format,
+    get_file_size_bytes,
+    parse_clova_response,
+)
 from app.ai.ocr.schemas import OcrImageInput, OcrResult
 
 logger = structlog.get_logger(__name__)
@@ -109,9 +113,10 @@ class ClovaOcrClient:
         *,
         lang: str,
     ) -> OcrResult:
+        file_size_bytes = get_file_size_bytes(image.file)
         try:
             image_format, media_type = detect_image_format(
-                image.content,
+                image.file,
                 max_file_size_bytes=self._max_file_size_bytes,
             )
         except OcrError as exc:
@@ -120,7 +125,7 @@ class ClovaOcrClient:
                 "clova_ocr_failed",
                 error_code=exc.code,
                 reason="invalid_input",
-                file_size_bytes=len(image.content),
+                file_size_bytes=file_size_bytes,
             )
             raise
 
@@ -129,7 +134,7 @@ class ClovaOcrClient:
         request_logger = logger.bind(
             clova_request_id=clova_request_id,
             image_format=image_format,
-            file_size_bytes=len(image.content),
+            file_size_bytes=file_size_bytes,
         )
         started_at = time.perf_counter()
         message = {
@@ -152,7 +157,7 @@ class ClovaOcrClient:
                 self._api_url,
                 headers={"X-OCR-SECRET": self._secret_key},
                 data={"message": json.dumps(message)},
-                files={"file": (safe_upload_name, image.content, media_type)},
+                files={"file": (safe_upload_name, image.file, media_type)},
             )
         except httpx.TimeoutException as exc:
             duration_ms = round((time.perf_counter() - started_at) * 1000, 2)

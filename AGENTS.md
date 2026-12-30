@@ -4,8 +4,7 @@
 
 ## 브랜치와 배포
 
-- 원격 `develop`이 있으면 최신 `origin/develop`에서 작업 브랜치를 만들고 `develop`을 대상으로 PR을 연다. 리뷰 1명과 CI를 통과한 뒤 **Squash and merge**를 사용한다.
-- 원격 `develop`이 생기기 전에는 최신 `origin/main`에서 작업 브랜치를 만들고 `main`을 대상으로 PR을 연다. 진행 중인 PR은 현재 대상 브랜치를 따른다.
+- 최신 `origin/develop`에서 작업 브랜치를 만들고 `develop`을 대상으로 PR을 연다. 리뷰 1명과 CI를 통과한 뒤 **Squash and merge**를 사용한다. 진행 중인 PR은 현재 대상 브랜치를 따른다.
 - 릴리스 PR은 `develop`에서 `main`으로 열고, 리뷰와 CI를 통과한 뒤 **Create a merge commit**을 사용한다. 운영 배포 워크플로는 `main`의 `push` 이벤트에서 실행하도록 구성한다.
 - `develop` 대상 PR에는 `관련 이슈 #12`처럼 참조를 적고, 릴리스 PR에는 포함된 작업의 이슈를 모두 `Closes #12`로 적는다.
 - 배포된 서비스의 장애나 보안 문제처럼 급한 수정만 핫픽스로 처리한다. 핫픽스인지 분명하지 않으면 사용자에게 묻는다. 이슈에 `hotfix` 라벨을 붙이고 최신 `origin/main`에서 `hotfix/<이슈번호>-<설명>` 브랜치를 만든다. `main` 대상 PR에 `Closes #12`를 적고, 승인 없이 CI를 통과하면 **Create a merge commit**을 사용한다.
@@ -65,7 +64,7 @@ tests/                 테스트 (`unit/`: `app/` 구조 미러링 단위, `inte
 | `app/core/clock.py` | 기준 날짜 (`today()`), 한국 시간대 (`KST`) |
 | `app/core/storage.py` | 파일 저장소 |
 | `app/db/session.py` | DB 연결 (`DbSession`) |
-| `app/db/tables/<기능>.py` | 표 정의. 여러 기능이 같은 표를 쓰므로 여기에만 둔다 |
+| `app/db/tables/<기능>.py` | 표 정의([DATABASE.md](DATABASE.md)). 여러 기능이 같은 표를 씀 |
 | `app/features/auth/dependencies.py` | 로그인한 사용자 (`CurrentUser`), 직위 확인 (`require_role`) |
 | `app/features/chat/tools.py` | AI가 고를 도구 |
 | `app/ai/llm/client.py`, `masking.py`, `guards.py` | LLM과 임베딩 호출, 의뢰자 정보 가리기, 공격 문장 검사 |
@@ -152,6 +151,7 @@ tests/                 테스트 (`unit/`: `app/` 구조 미러링 단위, `inte
 ## 코드 작성
 
 - 기능의 할 일과 확인 방법은 GitHub 이슈와 팀 노션의 "KORUS 개발 체크리스트"에 있다. 내용을 볼 수 없으면 추측하지 말고 사용자에게 보여 달라고 한다.
+- 모든 API에 `summary`와 `description`을 적는다. 요청·응답 모델의 필드에는 `Field(description=...)`을 적고, 파일이나 경로 매개변수에도 해당 선언에 설명을 적는다. API가 직접 내는 에러는 `responses=`에 선언한다. 명세가 미확정이면 `openapi_extra={"x-spec-status": "draft"}`로 표시한다.
 - 새 API는 `schemas.py`, `service.py`, `router.py` 순서로 만들고 `tests/`에 테스트를 추가한다. 테스트는 외부 API를 부르지 않고 가짜 응답으로 확인한다.
 - 다른 기능의 일이 필요하면 그 기능의 `service.py` 함수를 부른다. 화면용 API와 AI 도구도 같은 함수를 쓰고, 코드를 복사하지 않는다.
 - `app/ai/`, `app/db/`, `app/core/`에서는 `app.features`를 import하지 않는다. 서로 불러오다가 앱이 켜지지 않을 수 있다. `ruff check`에서 `TID251` 오류가 나면 `noqa`로 넘기지 말고 코드를 맞는 위치로 옮긴다.
@@ -172,6 +172,7 @@ tests/                 테스트 (`unit/`: `app/` 구조 미러링 단위, `inte
 - `service.py`는 찾는 것이 없으면 `None`을 돌려주고, 규칙에 어긋나면 `exceptions.py`의 예외를 낸다. `HTTPException`은 `router.py`에서만 낸다. AI 도구도 `service.py`를 부르기 때문이다.
 - 오류 코드는 잘못된 입력 400, 로그인 안 함 401, 권한 없음 403, 대상 없음 404, 지금 할 수 없는 상태 409, 외부 AI 오류 503을 쓴다. `detail`에는 한국어 문장을 적는다.
 - 조회는 `GET`, 만들기는 `POST`(201), 고치기는 `PATCH`, 지우기는 `DELETE`(204), 그 밖의 동작은 `POST`(200)로 만든다. JSON 키는 `snake_case`로 쓰고, 응답을 `data`로 감싸지 않으며, 목록은 배열로 보낸다.
+- 요청 본문은 1MB까지만 받는다. 파일을 받는 API는 라우터에 `max_body_size`와 `form_limits`를 적어 늘리고, 파일을 `read()`로 메모리에 다 올리지 않고 연 채로 넘긴다(본보기 `reports/router.py`).
 - 로그는 `print` 대신 `logger = structlog.get_logger(__name__)`으로 남긴다. 새 기능이나 외부 호출·실패 경로를 만들 때는 [LOGGING.md](LOGGING.md)를 읽고 `logger.info("clova_ocr_succeeded", duration_ms=duration_ms)`처럼 영어 이벤트 이름과 운영 지표(처리 시간, 건수, 오류 코드 등)를 나눠 적는다.
 - 파일을 열 때 `encoding="utf-8"`을 적는다. Windows에서 한글이 깨지는 것을 막는다.
 
@@ -221,11 +222,12 @@ def calculate_uncertainty(
 
 ## 기술 선택
 
-- DB는 PostgreSQL 16을 쓰고, 벡터는 pgvector로 저장하고 검색한다. 기획서, 수업 코드, 예전 코드에 나오는 Qdrant, Chroma, SQLite는 PostgreSQL과 pgvector로 바꿔서 가져온다.
+- DB는 PostgreSQL 16 + pgvector를 쓴다. 표·컬럼·마이그레이션은 [DATABASE.md](DATABASE.md)를 따르고, Qdrant·Chroma·SQLite는 쓰지 않는다.
 - 사진과 손글씨는 네이버 클라우드 CLOVA OCR API로 읽는다.
-- 앱 서버의 메모리는 1GiB다. 임베딩 모델과 OCR 모델을 앱에서 직접 실행하지 않고, `torch`나 `sentence-transformers` 같은 라이브러리를 추가하지 않는다.
+- 예외: 규정 검색은 Qdrant로 먼저 만들고 pgvector와 같은 평가 질문으로 비교해 벡터 DB를 정한다. 그 전에는 Qdrant를 로컬에서만 쓴다([RAG.md](RAG.md)).
+- 앱 서버의 메모리는 1GiB다. 임베딩·OCR 모델을 앱에서 직접 실행하지 않고, `torch`나 `sentence-transformers` 같은 라이브러리를 추가하지 않는다.
 - 앱 서버는 교체될 수 있다. 파일은 `app/core/`의 파일 저장소에, 작업 상태는 DB에 저장하고 서버의 디스크나 메모리에만 두지 않는다.
-- 아직 정하지 않은 것: LLM과 임베딩 모델, 에이전트 도구, 한글 파일 처리 도구, 자동 작성할 문서 종류, 의뢰자 정보가 보이는 사진을 OCR로 보낼지 여부. 필요하면 임의로 고르지 말고 선택지와 추천을 설명한 뒤 사용자에게 확인한다. 정해지면 이 목록을 고친다.
+- 아직 정하지 않은 것: LLM과 임베딩 모델, 에이전트 도구, 한글 파일 처리 도구, 자동 작성할 문서 종류, 의뢰자 정보가 보이는 사진을 OCR로 보낼지 여부. 임의로 고르지 말고 선택지와 추천을 설명한 뒤 사용자에게 확인한다. 정해지면 이 목록을 고친다.
 
 ## 작업을 마치기 전에
 

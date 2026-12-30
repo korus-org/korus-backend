@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from app.core.config import Settings
+from app.features.reports import service
 from tests.ocr_samples import (
     INVALID_CLOVA_RESPONSE,
     JPEG_BYTES,
@@ -60,6 +61,30 @@ def test_reports_ocr_endpoint_single_image_extracts_numeric_candidates(
     assert [c["field_index"] for c in candidates] == [1, 2, 3]
     assert candidates[1]["needs_confirmation"] is True
     assert candidates[1]["bounding_poly"] == item["fields"][2]["bounding_poly"]
+
+
+@pytest.mark.parametrize("size_bytes", [20, 1024 * 1024 + 1], ids=["memory", "disk"])
+def test_uploaded_image_reaches_clova_unchanged_and_is_closed(
+    ocr_api: TestClient,
+    ocr_settings: Settings,
+    clova_http: Mock,
+    monkeypatch: pytest.MonkeyPatch,
+    size_bytes: int,
+) -> None:
+    # 올린 파일은 1MB까지 메모리에, 넘으면 디스크에 임시로 저장됩니다.
+    ocr_settings.ocr_max_file_size_mb = 2
+    content = JPEG_BYTES.ljust(size_bytes, b"\x01")
+    extract = Mock(wraps=service.extract_report_ocr)
+    monkeypatch.setattr(service, "extract_report_ocr", extract)
+
+    response = ocr_api.post(OCR_URL, files={"files": ("sem.jpg", content)})
+
+    assert response.status_code == 200
+    request = clova_http.call_args.args[0]
+    assert content in request.content
+    assert int(request.headers["Content-Length"]) == len(request.content)
+    [image] = extract.call_args.args[0]
+    assert image.file.closed
 
 
 def test_reports_ocr_endpoint_multi_image_partial_failure(

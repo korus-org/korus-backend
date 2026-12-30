@@ -4,14 +4,18 @@ import time
 from collections.abc import Sequence
 
 import structlog
+from sqlalchemy.orm import Session
 
 from app.ai.ocr.client import ClovaOcrClient
 from app.ai.ocr.exceptions import OcrError
 from app.ai.ocr.schemas import OcrImageInput, OcrResult
 from app.core.config import Settings
+from app.features.reports import readings as report_readings
 from app.features.reports.schemas import (
     NumericCandidate,
     OcrItemStatus,
+    ReadingCreate,
+    ReadingResponse,
     ReportOcrBatchResponse,
     ReportOcrField,
     ReportOcrItemResponse,
@@ -146,3 +150,15 @@ async def extract_report_ocr(
         low_confidence_threshold=settings.ocr_low_confidence_threshold,
         results=results,
     )
+
+
+def replace_readings(
+    db: Session, report_id: int, readings: Sequence[ReadingCreate]
+) -> list[ReadingResponse] | None:
+    """보고서의 확정 측정값을 새 목록으로 전부 바꿉니다."""
+    return report_readings.replace_readings(db, report_id, readings)
+
+
+def list_readings(db: Session, report_id: int) -> list[ReadingResponse] | None:
+    """보고서의 확정 측정값을 측정 순번 순서로 가져옵니다."""
+    return report_readings.list_readings(db, report_id)

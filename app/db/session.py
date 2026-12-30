@@ -33,8 +33,10 @@ def get_engine() -> Engine:
 @lru_cache
 def get_session_factory() -> sessionmaker[Session]:
     """요청별 DB 세션을 만드는 팩토리를 반환합니다."""
+    # DB를 쓰지 않는 환경에서는 연결 없는 세션을 만듭니다. 이 세션으로 조회하면 SQLAlchemyError가 납니다.
+    is_database_enabled = get_settings().is_database_enabled
     return sessionmaker(
-        bind=get_engine(),
+        bind=get_engine() if is_database_enabled else None,
         autoflush=False,
         autocommit=False,
         expire_on_commit=False,

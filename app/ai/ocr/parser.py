@@ -1,5 +1,6 @@
+import os
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, BinaryIO
 
 from pydantic import ValidationError
 
@@ -17,22 +18,31 @@ _TIFF_LE_MAGIC = b"II*\x00"
 _TIFF_BE_MAGIC = b"MM\x00*"
 
 
-def detect_image_format(content: bytes, *, max_file_size_bytes: int) -> tuple[str, str]:
+def get_file_size_bytes(file: BinaryIO) -> int:
+    """내용을 읽지 않고 파일 크기만 잰 뒤 처음 위치로 돌려놓습니다."""
+    file_size_bytes = file.seek(0, os.SEEK_END)
+    file.seek(0)
+    return file_size_bytes
+
+
+def detect_image_format(file: BinaryIO, *, max_file_size_bytes: int) -> tuple[str, str]:
     """이미지 크기와 매직 바이트를 확인하고 (CLOVA 포맷, MIME 타입)을 반환합니다."""
-    if not content:
+    file_size_bytes = get_file_size_bytes(file)
+    if file_size_bytes == 0:
         raise OcrInvalidFileError("빈 파일은 OCR을 수행할 수 없습니다.")
 
-    if len(content) > max_file_size_bytes:
+    if file_size_bytes > max_file_size_bytes:
         max_mb = max_file_size_bytes / (1024 * 1024)
         raise OcrFileTooLargeError(
             f"파일 크기가 최대 허용 크기({max_mb:.0f}MB)를 초과했습니다."
         )
 
-    if content.startswith(_JPEG_MAGIC):
+    header = file.read(len(_PNG_MAGIC))
+    if header.startswith(_JPEG_MAGIC):
         return "jpg", "image/jpeg"
-    if content.startswith(_PNG_MAGIC):
+    if header.startswith(_PNG_MAGIC):
         return "png", "image/png"
-    if content.startswith((_TIFF_LE_MAGIC, _TIFF_BE_MAGIC)):
+    if header.startswith((_TIFF_LE_MAGIC, _TIFF_BE_MAGIC)):
         return "tiff", "image/tiff"
 
     raise OcrInvalidFileError(
