@@ -107,6 +107,12 @@ uv run fastapi dev
   ```
   <http://127.0.0.1:8000/health/db>에서 `{"status":"ok","is_pgvector_enabled":true}`가 나오면 DB 연동 완료입니다. 다 썼으면 `docker compose down`으로 끕니다.
 
+### Swagger에서 OCR과 측정값 저장 확인하기
+
+1. 위 명령으로 DB와 서버를 켭니다. OCR을 실제로 부르려면 `.env`에 `CLOVA_OCR_API_URL`과 `CLOVA_OCR_SECRET_KEY`를 넣습니다. 없으면 OCR API만 503을 돌려줍니다.
+2. 다른 터미널에서 `uv run python -m scripts.create_sample_report`를 실행해 연습용 보고서를 만들고, 출력된 `report_id`를 적어 둡니다.
+3. <http://127.0.0.1:8000/docs>의 **보고서**에서 `POST /api/v1/reports/ocr` → `POST /api/v1/reports/{report_id}/readings` → `GET /api/v1/reports/{report_id}/readings` 순서로 호출합니다.
+
 ### DB 마이그레이션 (Alembic)
 
 테이블 구조 변경은 `migrations/` 아래 파일로 버전 관리합니다. 표·컬럼 타입과 마이그레이션 상세 규칙은 [DATABASE.md](DATABASE.md)를 따릅니다.
@@ -119,6 +125,7 @@ uv run fastapi dev
   ```bash
   docker compose -f compose.yaml -f compose.prod.yaml up -d --build
   ```
+  `migrate` 컨테이너가 DB 표를 먼저 최신으로 맞춘 뒤 앱이 켜집니다. Swagger는 <http://127.0.0.1:8000/docs>에서 엽니다.
 
 ### AWS 서버에서 실행하기
 
@@ -176,6 +183,7 @@ AWS에서는 앱 서버와 모니터링 서버가 나뉘어 있고, 서버마다
 | --- | --- |
 | 로컬 DB 켜기 / 끄기 | `docker compose up -d` / `docker compose down` |
 | DB 마이그레이션 반영 | `uv run alembic upgrade head` |
+| 연습용 보고서 만들기 | `uv run python -m scripts.create_sample_report` |
 | 새 마이그레이션 파일 생성 | `uv run alembic revision --autogenerate -m "설명"` |
 | 개발 서버 실행 | `uv run fastapi dev` |
 | 전체 테스트 | `uv run pytest` |
