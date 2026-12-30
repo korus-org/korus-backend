@@ -17,6 +17,11 @@ def test_alembic_has_single_head() -> None:
     assert len(script.get_heads()) == 1
 
 
+def test_alembic_config_is_ascii_for_korean_windows() -> None:
+    """Alembic은 설정을 OS 인코딩으로 읽어서, 한글이 있으면 한글 Windows에서 멈춥니다."""
+    assert (ROOT / "alembic.ini").read_bytes().isascii()
+
+
 def test_stored_file_table_metadata_matches_spec() -> None:
     table = Base.metadata.tables["stored_files"]
     column_names = set(table.columns.keys())
