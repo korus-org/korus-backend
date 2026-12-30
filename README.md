@@ -81,7 +81,41 @@ uv sync
 
 Python 3.13이 없으면 함께 내려받고, 프로젝트 전용 가상환경(`.venv` 폴더)에 라이브러리를 설치합니다. 앞에 `uv run`을 붙이면 이 가상환경에서 실행되므로 가상환경을 직접 켤 필요가 없습니다.
 
-### 6. 서버 실행
+### 6. 환경 설정 파일(`.env`) 만들기
+
+예시 파일을 복사합니다.
+
+**Windows**
+
+```powershell
+Copy-Item .env.example .env
+```
+
+**macOS**
+
+```bash
+cp .env.example .env
+```
+
+로컬 개발은 복사한 그대로 시작할 수 있습니다. `.env`는 Git에 올라가지 않습니다.
+
+| 변수 | 적는 때 |
+| --- | --- |
+| `CLOVA_OCR_API_URL`, `CLOVA_OCR_SECRET_KEY` | OCR을 쓸 때만 적습니다. 값은 팀원에게 따로 받고, 저장소·이슈·PR에는 올리지 않습니다. |
+| `DATABASE_URL` | 기본 Docker DB를 쓰면 주석으로 둡니다. |
+| `POSTGRES_PORT` | 5432 포트가 겹칠 때만 바꿉니다([문제가 생겼을 때](#문제가-생겼을-때) 참고). |
+
+이미 `.env`를 만들었다면 `DATABASE_URL=`처럼 값이 빈 줄이 있는지 확인하고 지웁니다. 이 줄이 있으면 DB 연결이 꺼져 `/health/db`가 `disabled`를 보여 줍니다.
+
+### 7. 로컬 DB 켜기
+
+[Docker Desktop](https://docs.docker.com/get-started/get-docker/)을 설치하고 실행한 뒤 아래 명령을 실행합니다. DB가 필요 없는 작업이면 건너뜁니다.
+
+```bash
+docker compose up -d
+```
+
+### 8. 서버 실행
 
 ```bash
 uv run fastapi dev
