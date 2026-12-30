@@ -1,16 +1,29 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Path, UploadFile, status
 
 from app.ai.ocr.client import ClovaOcrClient
 from app.ai.ocr.exceptions import OcrConfigError
 from app.ai.ocr.schemas import OcrImageInput
 from app.api.schemas import ErrorResponse
 from app.core.config import Settings, get_settings
+from app.db.session import DbSession
 from app.features.reports import service
-from app.features.reports.schemas import ReportOcrBatchResponse
+from app.features.reports.exceptions import (
+    InvalidReadingError,
+    ReadingFileNotFoundError,
+    ReportDatabaseError,
+)
+from app.features.reports.schemas import (
+    MAX_DATABASE_ID,
+    ReadingResponse,
+    ReadingsReplaceRequest,
+    ReportOcrBatchResponse,
+)
 
 router = APIRouter(prefix="/reports", tags=["보고서"])
+
+ReportId = Annotated[int, Path(ge=1, le=MAX_DATABASE_ID, description="보고서 번호")]
 
 
 def get_ocr_client(
@@ -92,3 +105,70 @@ async def extract_report_ocr(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
         ) from exc
+
+
+@router.post(
+    "/{report_id}/readings",
+    status_code=status.HTTP_201_CREATED,
+    summary="보고서 확정 측정값 일괄 저장 (전체 교체)",
+    description=(
+        "사람이 원본 사진과 대조해 확정한 측정값을 보고서에 저장합니다. 다시 호출하면 "
+        "기존 목록을 새 목록으로 전부 바꿉니다. OCR 응답의 사진 크기와 픽셀 좌표를 함께 "
+        "보내면 0.0~1.0 비율 좌표로 바꿔 저장합니다."
+    ),
+    openapi_extra={"x-spec-status": "draft", "x-db-write": "readings 전체 교체"},
+    responses={
+        400: {
+            "model": ErrorResponse,
+            "description": "빈 목록, 잘못되거나 중복된 측정 순번, 숫자가 아닌 값, 잘못된 사진 크기나 좌표",
+        },
+        404: {
+            "model": ErrorResponse,
+            "description": "보고서 또는 근거 사진 파일이 없습니다.",
+        },
+        503: {
+            "model": ErrorResponse,
+            "description": "데이터베이스에 저장하지 못했습니다.",
+        },
+    },
+)
+def replace_readings(
+    report_id: ReportId, request: ReadingsReplaceRequest, db: DbSession
+) -> list[ReadingResponse]:
+    try:
+        readings = service.replace_readings(db, report_id, request.readings)
+    except InvalidReadingError as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+    except ReadingFileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=exc.message) from exc
+    except ReportDatabaseError as exc:
+        raise HTTPException(status_code=503, detail=exc.message) from exc
+    if readings is None:
+        raise HTTPException(status_code=404, detail="보고서를 찾을 수 없습니다.")
+    return readings
+
+
+@router.get(
+    "/{report_id}/readings",
+    summary="보고서 확정 측정값 목록 조회",
+    description=(
+        "보고서에 저장된 확정 측정값을 측정 순번 순서로 조회합니다. "
+        "아직 저장한 값이 없으면 빈 배열을 돌려줍니다."
+    ),
+    openapi_extra={"x-spec-status": "draft", "x-db-write": "조회 전용"},
+    responses={
+        404: {"model": ErrorResponse, "description": "보고서가 없습니다."},
+        503: {
+            "model": ErrorResponse,
+            "description": "데이터베이스에 연결할 수 없습니다.",
+        },
+    },
+)
+def list_readings(report_id: ReportId, db: DbSession) -> list[ReadingResponse]:
+    try:
+        readings = service.list_readings(db, report_id)
+    except ReportDatabaseError as exc:
+        raise HTTPException(status_code=503, detail=exc.message) from exc
+    if readings is None:
+        raise HTTPException(status_code=404, detail="보고서를 찾을 수 없습니다.")
+    return readings

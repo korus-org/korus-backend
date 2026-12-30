@@ -1,8 +1,19 @@
 """보고서 기능의 요청과 응답 데이터 모양을 Pydantic 모델로 적습니다."""
 
+from datetime import datetime
 from enum import StrEnum
 
-from pydantic import BaseModel, Field
+from pydantic import (
+    BaseModel,
+    Field,
+    FiniteFloat,
+    StrictFloat,
+    StrictInt,
+    StrictStr,
+)
+
+MAX_DATABASE_ID = 2**63 - 1
+MAX_READING_NO = 2**31 - 1
 
 
 class OcrItemStatus(StrEnum):
@@ -93,3 +104,93 @@ class ReportOcrBatchResponse(BaseModel):
     results: list[ReportOcrItemResponse] = Field(
         description="요청 순서대로 정리한 이미지별 OCR 결과"
     )
+
+
+class ReadingPoint(BaseModel):
+    """측정값을 읽은 영역의 꼭짓점 좌표입니다."""
+
+    x: FiniteFloat = Field(description="가로 좌표 (응답은 항상 0.0~1.0 비율)")
+    y: FiniteFloat = Field(description="세로 좌표 (응답은 항상 0.0~1.0 비율)")
+
+
+class ReadingCreate(BaseModel):
+    """사람이 원본과 대조해 확정한 측정값 한 개입니다."""
+
+    stored_file_id: int | None = Field(
+        default=None,
+        ge=1,
+        le=MAX_DATABASE_ID,
+        description="근거 사진의 파일 번호 (사진이 없거나 직접 입력했으면 null)",
+    )
+    reading_no: int = Field(
+        le=MAX_READING_NO,
+        description="측정 순번 (1 이상, 보고서 안에서 중복 불가)",
+    )
+    label: str = Field(
+        min_length=1, max_length=50, description="측정 항목 (예: thickness)"
+    )
+    value: StrictStr | StrictInt | StrictFloat = Field(
+        description=(
+            '사람이 확정한 숫자. 10.24와 "10.24" 모두 가능하며, 10.20처럼 끝자리 0을 '
+            "지키려면 문자열로 보냅니다. 정수 12자리, 소수 6자리까지 받습니다."
+        ),
+        examples=["10.24"],
+    )
+    unit: str = Field(min_length=1, max_length=20, description="단위 (예: um)")
+    raw_text: str | None = Field(
+        default=None,
+        max_length=500,
+        description="OCR이 처음 읽은 글자 (직접 입력했으면 null)",
+    )
+    confidence: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=1.0,
+        description="OCR 신뢰도 0~1 (직접 입력했으면 null)",
+    )
+    is_modified: bool = Field(description="사람이 OCR 값을 고쳤는지 여부")
+    image_width: int | None = Field(
+        default=None,
+        description="OCR 응답의 사진 가로 크기(px). 세로 크기와 함께 보냅니다.",
+    )
+    image_height: int | None = Field(
+        default=None,
+        description="OCR 응답의 사진 세로 크기(px). 가로 크기와 함께 보냅니다.",
+    )
+    bounding_poly: list[ReadingPoint] | None = Field(
+        default=None,
+        max_length=100,
+        description=(
+            "사진 크기를 함께 보내면 픽셀 좌표로, 보내지 않으면 0.0~1.0 비율 좌표로 읽습니다."
+        ),
+    )
+
+
+class ReadingsReplaceRequest(BaseModel):
+    """보고서의 확정 측정값을 통째로 바꾸는 요청입니다."""
+
+    readings: list[ReadingCreate] = Field(
+        description="확정 측정값 전체 목록 (1개 이상)"
+    )
+
+
+class ReadingResponse(BaseModel):
+    """보고서에 저장된 확정 측정값입니다."""
+
+    id: int = Field(description="측정값 번호")
+    report_id: int = Field(description="보고서 번호")
+    stored_file_id: int | None = Field(description="근거 사진의 파일 번호")
+    reading_no: int = Field(description="측정 순번")
+    label: str = Field(description="측정 항목")
+    value: str = Field(description="확정 숫자 (정확한 소수 문자열)")
+    unit: str = Field(description="단위")
+    raw_text: str | None = Field(description="OCR이 처음 읽은 글자")
+    confidence: float | None = Field(description="OCR 신뢰도 (0~1)")
+    is_modified: bool = Field(description="사람이 OCR 값을 고쳤는지 여부")
+    bounding_poly: list[ReadingPoint] | None = Field(
+        description="사진 위 위치 (0.0~1.0 비율 좌표)"
+    )
+    confirmed_by: int | None = Field(
+        description="확인한 직원 번호 (로그인 연동 전에는 null)"
+    )
+    confirmed_at: datetime = Field(description="한국 시간대(+09:00) 확인 시각")
