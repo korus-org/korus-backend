@@ -27,7 +27,8 @@ def test_alembic_upgrade_and_check_with_real_postgresql() -> None:
     command.check(alembic_config)
 
     inspector = inspect(get_engine())
-    assert "stored_files" in inspector.get_table_names()
+    tables = set(inspector.get_table_names())
+    assert {"stored_files", "reports", "readings", "roles", "users"} <= tables
     columns = {col["name"] for col in inspector.get_columns("stored_files")}
     assert columns == {
         "id",
@@ -36,4 +37,30 @@ def test_alembic_upgrade_and_check_with_real_postgresql() -> None:
         "file_size_bytes",
         "uploaded_by",
         "created_at",
+    }
+    role_columns = {col["name"] for col in inspector.get_columns("roles")}
+    assert role_columns == {
+        "id",
+        "code",
+        "name",
+        "description",
+        "is_system",
+        "is_active",
+        "display_order",
+        "created_at",
+        "updated_at",
+    }
+    user_columns = {col["name"] for col in inspector.get_columns("users")}
+    assert user_columns == {
+        "id",
+        "username",
+        "name",
+        "role_id",
+        "is_admin",
+        "password_hash",
+        "is_active",
+        "failed_login_count",
+        "lock_expires_at",
+        "created_at",
+        "updated_at",
     }

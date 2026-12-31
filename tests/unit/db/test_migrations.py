@@ -4,6 +4,7 @@ from alembic.config import Config
 from alembic.script import ScriptDirectory
 
 from app.db.base import Base
+from app.db.tables.auth import Role, User
 from app.db.tables.files import StoredFile
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -38,3 +39,48 @@ def test_stored_file_table_metadata_matches_spec() -> None:
     assert table.c.storage_key.unique is True
     assert table.c.uploaded_by.nullable is True
     assert table.c.created_at.type.timezone is True
+
+
+def test_roles_and_users_table_metadata_matches_spec() -> None:
+    roles_table = Base.metadata.tables["roles"]
+    users_table = Base.metadata.tables["users"]
+
+    assert Role.__tablename__ == "roles"
+    assert set(roles_table.columns.keys()) == {
+        "id",
+        "code",
+        "name",
+        "description",
+        "is_system",
+        "is_active",
+        "display_order",
+        "created_at",
+        "updated_at",
+    }
+    assert roles_table.c.code.unique is True
+    assert roles_table.c.name.unique is True
+    assert roles_table.c.created_at.type.timezone is True
+    assert roles_table.c.updated_at.type.timezone is True
+
+    assert User.__tablename__ == "users"
+    assert set(users_table.columns.keys()) == {
+        "id",
+        "username",
+        "name",
+        "role_id",
+        "is_admin",
+        "password_hash",
+        "is_active",
+        "failed_login_count",
+        "lock_expires_at",
+        "created_at",
+        "updated_at",
+    }
+    assert users_table.c.username.unique is True
+    assert users_table.c.role_id.nullable is True
+    assert users_table.c.is_admin.nullable is False
+    assert users_table.c.lock_expires_at.type.timezone is True
+    role_fks = list(users_table.c.role_id.foreign_keys)
+    assert len(role_fks) == 1
+    assert role_fks[0].target_fullname == "roles.id"
+    assert role_fks[0].ondelete == "RESTRICT"
