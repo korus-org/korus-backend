@@ -7,6 +7,9 @@ from pydantic_settings import BaseSettings
 class CorsSettings(BaseSettings):
     """프론트엔드 화면이 API를 부를 수 있게 허용하는 CORS 환경변수 설정입니다."""
 
+    # 데모 프론트엔드(Vercel, korus-infra PR #59) 연동 시 참고 도메인 (추후 연동 예정):
+    # - 공식 접속 도메인: https://www.korusrag.me
+    # - 루트 도메인: https://korusrag.me (Vercel에서 https://www.korusrag.me/ 로 308 리다이렉트)
     cors_allow_origins: str = Field(
         default="http://localhost:5173",
         description="API를 부를 수 있는 화면 주소 (여러 개는 쉼표로 구분)",
