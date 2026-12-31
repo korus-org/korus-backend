@@ -15,6 +15,9 @@ services:
       FORWARDED_ALLOW_IPS: 10.42.0.0/16
       # ALB가 연결을 유지하는 시간(120초)보다 길어야 합니다. 짧으면 가끔 502 오류가 납니다.
       UVICORN_TIMEOUT_KEEP_ALIVE: "130"
+      # 데모 프론트엔드(Vercel, korus-infra PR #59) 연동 시 참고 도메인 (추후 연동 예정):
+      # - 공식 접속 도메인: https://www.korusrag.me
+      # - 루트 도메인: https://korusrag.me (Vercel에서 https://www.korusrag.me/ 로 308 리다이렉트)
       CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:?화면 주소가 필요합니다. 예 https://app.example.com}
       # 비워 두면 DB를 쓰지 않는 환경으로 실행합니다.
       DATABASE_URL: ${DATABASE_URL:-}
