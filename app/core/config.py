@@ -2,6 +2,7 @@ from functools import lru_cache
 
 from pydantic_settings import SettingsConfigDict
 
+from app.core.settings.auth import AuthSettings
 from app.core.settings.cors import CorsSettings
 from app.core.settings.database import DatabaseSettings
 from app.core.settings.logging import LoggingSettings
@@ -11,6 +12,7 @@ from app.core.settings.storage import StorageSettings
 
 class Settings(
     LoggingSettings,
+    AuthSettings,
     CorsSettings,
     DatabaseSettings,
     OcrSettings,
