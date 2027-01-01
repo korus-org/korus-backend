@@ -1,0 +1,43 @@
+name: 팀원 리뷰 요청
+
+on:
+  pull_request:
+    branches: [develop]
+    types: [opened, ready_for_review]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  request-reviewers:
+    if: ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: request-reviewers-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            // 팀원이 바뀌면 여기에 GitHub 계정을 반영합니다.
+            const team = ['dirak4545', 'duswjdchl', 'greencloverh', 'jiwoo4rang', 'suyoori'];
+            const pull = { ...context.repo, pull_number: context.payload.pull_request.number };
+            const { data: pullRequest } = await github.rest.pulls.get(pull);
+            if (pullRequest.draft || pullRequest.state !== 'open') return;
+
+            const excluded = new Set([pullRequest.user.login.toLowerCase()]);
+            for (const user of pullRequest.requested_reviewers) {
+              excluded.add(user.login.toLowerCase());
+            }
+            const reviews = await github.paginate(github.rest.pulls.listReviews, pull);
+            for (const review of reviews) {
+              if (review.user && review.state !== 'PENDING') {
+                excluded.add(review.user.login.toLowerCase());
+              }
+            }
+
+            const reviewers = team.filter((login) => !excluded.has(login));
+            if (reviewers.length > 0) {
+              await github.rest.pulls.requestReviewers({ ...pull, reviewers });
+            }
