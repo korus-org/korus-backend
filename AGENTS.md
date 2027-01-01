@@ -132,7 +132,7 @@ tests/                 테스트 (`unit/`: `app/` 구조 미러링 단위, `inte
 
 아래 이름으로 통일한다. 목록에 없으면 규정집 용어집의 영어 표기를 바탕으로 후보를 보여 주고, 확인을 받은 뒤 목록에 추가한다.
 
-- **사람:** 직원 `user`, 직위 `role`, 의뢰자 `customer`
+- **사람:** 직원 `user`, 아이디 `username`, 직위 `role`, 의뢰자 `customer`
 - **접수와 시험:** 접수 `intake`, 접수번호 `intake_no`, 의뢰서 `request_form`, 시험 `lab_test`, 장비 `equipment`, 온습도 기록 `environment_record`, 두께 `thickness`
 - **보고서와 승인:** OCR이 찾은 숫자 후보 `numeric_candidate`, 저장한 읽은 값 `reading`, 사람이 확인해야 함 `needs_confirmation`, 불확도 `uncertainty`, 보고서 `report`, 초안 `draft`, 양식 `template`, 승인 `approval`
 - **규정:** 규정 `regulation`, 문서번호 `regulation_no`, 절 `section`, 절 번호 `section_no`, 개정번호 `revision_no`, 시행일 `effective_date`, 검색용 조각 `chunk`
@@ -140,7 +140,7 @@ tests/                 테스트 (`unit/`: `app/` 구조 미러링 단위, `inte
 - **업무:** 업무 `task`, 기한 `due_date`, 남은 날짜 `days_left`, 긴급 `is_urgent`, 알림 `alert`
 - **대화와 파일:** 대화 `conversation`, 질문 `question`, 답변 `answer`, 근거 `source`, 올린 파일 `stored_file`
 - **채점과 로그:** 평가 질문 `eval_question`, 점수 `score`, 막힌 시도와 관리 기록 `audit_log`
-- **직위 값:** 총책임자 `top_manager`, 기술책임자(정) `technical_manager`, 품질책임자(정) `quality_manager`, 부책임자는 앞에 `deputy_`, 자격 실무자 `qualified_operator`, 시스템 관리자 `admin`
+- **직위 값:** 총책임자 `top_manager`, 기술책임자(정) `technical_manager`, 품질책임자(정) `quality_manager`, 부책임자 `deputy_`, 자격 실무자 `qualified_operator` (관리자 `is_admin`)
 - **승인 상태 값:** 승인 요청 `requested`, 승인 `approved`, 반려 `rejected`
 
 헷갈리기 쉬운 단어는 이렇게 구분한다.

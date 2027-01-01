@@ -181,6 +181,7 @@ AWS에서는 앱 서버와 모니터링 서버가 나뉘어 있고, 서버마다
 | 앱 | `LOKI_URL` (필수) | 모니터링 서버의 사설 주소. 예: `http://10.42.10.10:3100` |
 | 앱 | `EC2_INSTANCE_ID` (필수) | 어느 서버의 로그인지 구분하는 값 |
 | 앱 | `DATABASE_URL` | 비워 두면 DB를 쓰지 않습니다. 이때 `/health/db`는 `{"status":"disabled"}`와 200을 돌려주고, DB 장애는 503을 돌려줍니다. |
+| 앱 | `JWT_SECRET_KEY` | 로그인 JWT(HS256) 서명용 비밀키(32바이트 이상). 운영 서버에서는 `AUTH_COOKIE_SECURE=true`가 고정됩니다. |
 | 앱 | `CLOVA_OCR_API_URL`, `CLOVA_OCR_SECRET_KEY` | OCR을 쓸 때 넣습니다. |
 | 앱 | `STORAGE_BACKEND`, `STORAGE_S3_BUCKET`, `STORAGE_S3_REGION` | 공용 파일 저장소 설정입니다. 운영에서 S3를 쓸 때 `STORAGE_BACKEND=s3`와 버킷을 지정합니다. |
 | 모니터링 | `GRAFANA_ADMIN_PASSWORD`, `DISCORD_WEBHOOK_URL` (필수) | Grafana 관리자 암호와 알림을 보낼 웹훅 주소 |
@@ -217,6 +218,7 @@ AWS에서는 앱 서버와 모니터링 서버가 나뉘어 있고, 서버마다
 | --- | --- |
 | 로컬 DB 켜기 / 끄기 | `docker compose up -d` / `docker compose down` |
 | DB 마이그레이션 반영 | `uv run alembic upgrade head` |
+| 초기 관리자·직원 계정 동기화 | `uv run python -m scripts.create_users` (`data/users.json` 사용) |
 | 연습용 보고서 만들기 | `uv run python -m scripts.create_sample_report` |
 | 새 마이그레이션 파일 생성 | `uv run alembic revision --autogenerate -m "설명"` |
 | 개발 서버 실행 | `uv run fastapi dev` |
