@@ -36,3 +36,17 @@ body:
     id: references
     attributes:
       label: "참고 자료"
+
+  - type: checkboxes
+    id: extra_types
+    attributes:
+      label: "추가 관련 유형"
+      description: "함께 해당하는 유형이 있으면 선택해 주세요. 선택한 항목의 라벨도 자동으로 붙습니다."
+      options:
+        - label: "✨ 기능 (feat)"
+        - label: "🐛 버그 (fix)"
+        - label: "♻️ 리팩토링 (refactor)"
+        - label: "📝 문서 (docs)"
+        - label: "🔧 설정 · 빌드 · 의존성 (chore)"
+        - label: "🚀 CI/CD (ci)"
+        - label: "🧪 테스트 (test)"
